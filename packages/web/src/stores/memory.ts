@@ -1,21 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { SessionNote, PersonalMemory, EpisodicMemory } from '@/types'
+import type { PersonalMemory, EpisodicMemory } from '@/types'
 
 export const useMemoryStore = defineStore('memory', () => {
-  const sessionNotes = ref<SessionNote[]>([])
   const personalMemories = ref<PersonalMemory[]>([])
   const episodes = ref<EpisodicMemory[]>([])
   const refreshToken = ref(0)
-
-  function addSessionNote(note: string) {
-    const notes = [...sessionNotes.value, { note, timestamp: Date.now() }]
-    sessionNotes.value = notes.slice(-20)
-  }
-
-  function clearSessionNotes() {
-    sessionNotes.value = []
-  }
 
   function setPersonalMemories(memories: PersonalMemory[]) {
     personalMemories.value = memories
@@ -49,19 +39,15 @@ export const useMemoryStore = defineStore('memory', () => {
   }
 
   function reset() {
-    sessionNotes.value = []
     personalMemories.value = []
     episodes.value = []
     refreshToken.value = 0
   }
 
   return {
-    sessionNotes,
     personalMemories,
     episodes,
     refreshToken,
-    addSessionNote,
-    clearSessionNotes,
     setPersonalMemories,
     addPersonalMemory,
     updatePersonalMemory,

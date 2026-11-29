@@ -35,7 +35,7 @@ class ConnectionManager:
     A conversation may hold **several** active WS sockets at once — the same
     user opening the same conversation in multiple browser tabs is a normal
     scenario, and ``send()`` multicasts each frame to every socket.  The
-    associated **session**, **abort event**, and **session memories** are
+    associated **session** and **abort event** are
     keyed by conversation only (socket-count independent) and are *not*
     removed on disconnect.  This allows the agent to continue running in the
     background after the user switches conversations; a returning WS picks up
@@ -51,7 +51,6 @@ class ConnectionManager:
         # conversation_runs.error_message instead of guessing Stop-vs-crash.
         self._abort_reasons: dict[str, str] = {}
         self._sessions: dict[str, Any] = {}  # ConversationSession keyed by conversation_id
-        self._session_memories: dict[str, list[dict]] = {}  # Ephemeral session notes per conversation
         self._lock = asyncio.Lock()
         self._claimed_turns: set[str] = set()  # conversations with an in-flight turn claim
         # Serializes delegated (nested) turns per conversation — see
@@ -128,7 +127,7 @@ class ConnectionManager:
         """Remove *ws* (or, when *ws* is omitted, every socket) for
         *conversation_id*.
 
-        Session, abort event and session memories are **kept** while any
+        Session and abort event are **kept** while any
         socket remains or an agent is still running, so that the surviving
         tabs keep receiving events and the user can still abort.  They are
         cleaned up only when the last socket leaves and no turn is in flight.
@@ -141,7 +140,7 @@ class ConnectionManager:
                 if socks is not None:
                     socks.discard(ws)
                     # Empty set MUST pop the key: deregister_session gates
-                    # its abort/memories cleanup on `not in _connections`,
+                    # its abort cleanup on `not in _connections`,
                     # and a lingering empty set would leak them forever.
                     if not socks:
                         self._connections.pop(conversation_id, None)
@@ -156,7 +155,6 @@ class ConnectionManager:
             ):
                 self._abort_events.pop(conversation_id, None)
                 self._abort_reasons.pop(conversation_id, None)
-                self._session_memories.pop(conversation_id, None)
 
     async def send(self, conversation_id: str, data: dict[str, Any]) -> bool:
         """Multicast a JSON message to every WS connected to *conversation_id*.
@@ -245,14 +243,13 @@ class ConnectionManager:
     def deregister_session(self, conversation_id: str) -> None:
         """Remove the session after the agent finishes.
 
-        Abort events and session memories are cleaned up only when no WS
+        Abort events are cleaned up only when no WS
         is connected (user has navigated away entirely).
         """
         self._sessions.pop(conversation_id, None)
         if conversation_id not in self._connections:
             self._abort_events.pop(conversation_id, None)
             self._abort_reasons.pop(conversation_id, None)
-            self._session_memories.pop(conversation_id, None)
 
     def is_session_active(self, conversation_id: str) -> bool:
         """Whether an agent session is currently running for *conversation_id*."""
@@ -370,22 +367,6 @@ class ConnectionManager:
         message pending forever unless the turn also emitted a terminal
         error."""
         return self._pending_injections.pop(conversation_id, [])
-
-    # --- Session memory (ephemeral, in-memory only) ---
-
-    def get_session_memories(self, conversation_id: str) -> list[dict]:
-        # setdefault (not get): the returned list IS the manager's backing
-        # store — agent-core memory_rw appends to it in place, so a
-        # `get()`-returned orphan list would never persist to the manager
-        # and every recall/GET /memories/session across turns came back
-        # empty.
-        return self._session_memories.setdefault(conversation_id, [])
-
-    def add_session_memory(self, conversation_id: str, note: str, timestamp: float) -> None:
-        notes = self._session_memories.setdefault(conversation_id, [])
-        if len(notes) >= 20:
-            notes.pop(0)
-        notes.append({"note": note, "timestamp": timestamp})
 
 
 manager = ConnectionManager()

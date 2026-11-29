@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { mapDbTasks, useConversationStore } from './conversation'
-import { useMemoryStore } from './memory'
 import { i18n } from '@/i18n'
 import type { ToolCallRecord, DbMessage, DbTask } from '@/types'
 
@@ -1266,36 +1265,6 @@ describe('conversation store - durable last-run status', () => {
     store.setLastRun(failedRun)
     store.reset()
     expect(store.lastRun).toBeNull()
-  })
-})
-
-describe('conversation store - session notes scope', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    localStorage.clear()
-  })
-
-  it('clears session notes when the conversation switches', async () => {
-    // session_memory_added carries per-conversation note text; keeping the
-    // list across a switch showed the previous conversation's notes in the
-    // new one's panel.
-    const store = useConversationStore()
-    const memory = useMemoryStore()
-    store.startConversation('conv-a')
-    memory.addSessionNote('note from A')
-
-    store.startConversation('conv-b')
-    await vi.waitFor(() => expect(memory.sessionNotes).toEqual([]))
-  })
-
-  it('clears session notes on reset', async () => {
-    const store = useConversationStore()
-    const memory = useMemoryStore()
-    store.startConversation('conv-a')
-    memory.addSessionNote('note from A')
-
-    store.reset()
-    await vi.waitFor(() => expect(memory.sessionNotes).toEqual([]))
   })
 })
 

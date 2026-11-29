@@ -44,7 +44,7 @@ Pinia stores in `stores/`. **不要用 Vue provide/inject** 做跨面板状态�
 - `conversation.ts` — 消息、流式内容、Token 用量、任务列表、工具调用
 - `knowledge.ts` — 知识文件、完整度、本轮加载、动态加载
 - `agent.ts` — 智能体列表、当前智能体、模型配置
-- `memory.ts` — 会话笔记、个人偏好、情节记忆
+- `memory.ts` — 个人偏好、情节记忆
 - `schedules.ts` — 定时任务列表、加载态（`loadSeq` 守卫）；`setEnabled`/`runNow` 复用 `mutate()`
 - `auth.ts` — 用户信息、认证状态
 

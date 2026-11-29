@@ -493,7 +493,6 @@ async def run_turn(
                 knowledge_cache=knowledge_cache,
                 framework_root=str(PACKAGE_ROOT),
                 secret_key=_s.secret_key,
-                session_memories=manager.get_session_memories(conversation_id),
                 app_base_url=_s.app_base_url,
                 app_root_path=_s.app_root_path,
                 app=getattr(ws, "app", None),

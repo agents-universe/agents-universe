@@ -275,8 +275,8 @@ async def conversation_ws(conversation_id: str, ws: WebSocket):
     # state before receiving new events. This send happens BEFORE the main
     # loop's try block — a disconnect here (client closed mid-handshake)
     # would otherwise skip the except WebSocketDisconnect cleanup and leave
-    # a dead socket pinned in manager._connections with its _abort_events
-    # and _session_memories. Clean up explicitly and bail.
+    # a dead socket pinned in manager._connections with its _abort_events.
+    # Clean up explicitly and bail.
     existing_session = manager.get_session(conversation_id)
     if existing_session:
         # Prompts still waiting on user input are replayed alongside the

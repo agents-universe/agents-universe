@@ -447,9 +447,6 @@ export default {
     archiveTitle: 'Archive',
     addMemoryFailed: 'Failed to add preference',
     archiveFailed: 'Failed to archive preference',
-    sessionNotes: 'Session notes',
-    clearTitle: 'Clear',
-    noNotes: 'No notes yet',
     projectSecrets: 'Project secrets',
     userKeys: 'User keys',
     secretHintProject: 'Secrets are never sent to the LLM; after saving, only the matching tool reads them server-side. Users with project access can also use them indirectly through the corresponding skill.',
@@ -871,7 +868,7 @@ export default {
     },
     rightMemory: {
       title: 'Memory',
-      body: 'Session notes, personal preferences and episodic memory live here — along with your key vault and project secrets.',
+      body: 'Personal preferences and episodic memory live here — along with your key vault and project secrets.',
     },
     contextMeter: {
       title: 'Context usage',

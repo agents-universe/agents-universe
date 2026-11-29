@@ -121,7 +121,6 @@ class ToolContext:
         session=None,
         framework_root: str | None = None,
         secret_key: str = "",
-        session_memories: list | None = None,
         upload_file_lookup: Callable[[str], bytes | None] | None = None,
         upload_file_names: Callable[[], list[str]] | None = None,
         db_session_factory: Callable[[], Any] | None = None,
@@ -144,7 +143,6 @@ class ToolContext:
         self.session = session
         self.framework_root = framework_root
         self.secret_key = secret_key
-        self.session_memories: list[dict] = session_memories if session_memories is not None else []
         # Public app base URL (e.g. https://agent.agents-universe.com). Injected
         # by the API layer from APP_BASE_URL so tools can emit fully-qualified
         # media URLs the LLM can quote as working download addresses. Empty in

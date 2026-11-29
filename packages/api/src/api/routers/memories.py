@@ -1,4 +1,4 @@
-"""Memory management router — personal + episodic + session layers."""
+"""Memory management router — personal + episodic layers."""
 from __future__ import annotations
 
 import json
@@ -11,9 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.database import get_db
-from api.dependencies.auth import UserInfo, authorize_conversation, authorize_project, get_current_user
+from api.dependencies.auth import UserInfo, authorize_project, get_current_user
 from api.errors import api_error
-from api.models.conversation import Conversation
 from api.models.memory import EpisodicMemory, PersonalMemory
 from api.models.project import Project
 
@@ -306,22 +305,3 @@ async def get_episodic_memory(
         "generated_by": ep.generated_by,
         "created_at": ep.created_at.isoformat() if ep.created_at else None,
     }
-
-
-# ---------------------------------------------------------------------------
-# Session Memory endpoint (reads from in-memory storage)
-# ---------------------------------------------------------------------------
-
-
-@router.get("/memories/session/{conversation_id}")
-async def get_session_memories(
-    project_id: str,
-    conversation_id: str,
-    project: Project = Depends(authorize_project),
-    conversation: Conversation = Depends(authorize_conversation),
-):
-    if str(conversation.project_id) != project_id:
-        raise api_error(404, "CONVERSATION_NOT_FOUND", "Conversation not found")
-
-    from api.websocket.manager import manager
-    return manager.get_session_memories(conversation_id)

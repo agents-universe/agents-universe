@@ -446,9 +446,6 @@ export default {
     archiveTitle: '归档',
     addMemoryFailed: '添加偏好失败',
     archiveFailed: '归档偏好失败',
-    sessionNotes: '会话笔记',
-    clearTitle: '清空',
-    noNotes: '暂无笔记',
     projectSecrets: '项目密钥',
     userKeys: '用户密钥',
     secretHintProject: '密钥不会发送给大模型；保存后仅由对应工具在服务端内部读取使用。项目内有访问权限的用户也可通过对应 skill 间接使用。',
@@ -870,7 +867,7 @@ export default {
     },
     rightMemory: {
       title: '记忆面板',
-      body: '会话笔记、个人偏好与情节记忆都在这里——还有你的密钥保险库和项目密钥。',
+      body: '个人偏好与情节记忆都在这里——还有你的密钥保险库和项目密钥。',
     },
     contextMeter: {
       title: '上下文用量',

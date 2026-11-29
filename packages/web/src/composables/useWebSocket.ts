@@ -807,9 +807,6 @@ export function useWebSocket(conversationId: Ref<string | null>) {
       case 'memory_archived':
         if (isActiveConversation) memory.archivePersonalMemory(msg.memory_id as string)
         break
-      case 'session_memory_added':
-        if (isActiveConversation) memory.addSessionNote(msg.note as string)
-        break
       case 'episode_generated':
         // Guard the payload: EpisodicTimeline renders ep.summary and would
         // crash on an undefined entry .

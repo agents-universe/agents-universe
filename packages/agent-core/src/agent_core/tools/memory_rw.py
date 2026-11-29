@@ -4,16 +4,12 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 from datetime import datetime, timezone
 from typing import Any
 
 from .base import Tool, ToolContext
 
 _log = logging.getLogger(__name__)
-
-MAX_SESSION_NOTES = 20
-MAX_NOTE_LENGTH = 200
 
 # A keyword must end at a non-letter (or the string): "PASSWORD=x",
 # "api_key: ...", "the password is hunter2" all still match, while the
@@ -48,9 +44,9 @@ def _coerce_tags(value: Any) -> list[str]:
 class MemoryRWTool(Tool):
 
     prompt_hint = (
-        "Store durable user/project facts (personal layer) or scratch notes for this "
-        "conversation (session layer). Secret-looking values are rejected by design — "
-        "store credentials via secret_vault or api_request secret_refs instead."
+        "Store durable user/project facts (personal layer). Secret-looking values are "
+        "rejected by design — store credentials via secret_vault or api_request "
+        "secret_refs instead."
     )
 
     @property
@@ -60,8 +56,7 @@ class MemoryRWTool(Tool):
     @property
     def description(self) -> str:
         return (
-            "Save, recall, update, or archive memories. Three layers:\n"
-            "- session: ephemeral notes for this conversation (not persisted)\n"
+            "Save, recall, update, or archive memories. Two layers:\n"
             "- personal: persistent user/project facts (injected into system prompt)\n"
             "- episodic: past conversation summaries (read-only recall)\n\n"
             "Never store secrets, tokens, or passwords in memories."
@@ -74,16 +69,12 @@ class MemoryRWTool(Tool):
             "properties": {
                 "operation": {
                     "type": "string",
-                    "enum": ["save", "save_session", "recall", "recall_episodes", "update", "archive"],
+                    "enum": ["save", "recall", "recall_episodes", "update", "archive"],
                     "description": "Operation to perform.",
                 },
                 "content": {
                     "type": "string",
                     "description": "Memory content (for save/update).",
-                },
-                "note": {
-                    "type": "string",
-                    "description": "Short session note (for save_session, max 200 chars).",
                 },
                 "tags": {
                     "type": "array",
@@ -92,8 +83,8 @@ class MemoryRWTool(Tool):
                 },
                 "scope": {
                     "type": "string",
-                    "enum": ["project", "global", "session", "personal", "all"],
-                    "description": "Scope — for save: 'project'|'global'; for recall: 'session'|'personal'|'all'.",
+                    "enum": ["project", "global", "personal", "all"],
+                    "description": "Scope — for save: 'project'|'global'; for recall: 'personal'|'all'.",
                 },
                 "query": {
                     "type": "string",
@@ -132,7 +123,6 @@ class MemoryRWTool(Tool):
         op = params["operation"]
         dispatch = {
             "save": self._op_save,
-            "save_session": self._op_save_session,
             "recall": self._op_recall,
             "recall_episodes": self._op_recall_episodes,
             "update": self._op_update,
@@ -180,7 +170,7 @@ class MemoryRWTool(Tool):
             tags = _coerce_tags(params.get("tags"))
             scope = params.get("scope", "project")
             # The parameters schema lists recall scopes too — a scope like
-            # "session"/"all" silently stored the memory under the project
+            # "personal"/"all" silently stored the memory under the project
             # scope. Reject instead of guessing.
             if scope not in ("project", "global"):
                 return {"error": f"save supports scope 'project' or 'global' only, got {scope!r}"}
@@ -236,29 +226,6 @@ class MemoryRWTool(Tool):
 
         return {"success": True, "memory_id": memory_id, "scope": scope}
 
-    async def _op_save_session(self, params: dict, context: ToolContext) -> dict:
-        note = params.get("note") or params.get("content", "")
-        if not note:
-            return {"error": "note is required for save_session"}
-
-        note = note[:MAX_NOTE_LENGTH]
-        session_memories = context.session_memories
-
-        if len(session_memories) >= MAX_SESSION_NOTES:
-            session_memories.pop(0)
-
-        entry = {"note": note, "timestamp": time.time()}
-        session_memories.append(entry)
-
-        if context.session:
-            await context.session.emit(
-                "session_memory_added",
-                note=note,
-                timestamp=entry["timestamp"],
-            )
-
-        return {"success": True, "count": len(session_memories)}
-
     async def _op_recall(self, params: dict, context: ToolContext) -> dict:
         scope = params.get("scope", "all")
         query = params.get("query")
@@ -272,17 +239,6 @@ class MemoryRWTool(Tool):
             limit = 10
 
         results: list[dict] = []
-
-        # Session notes carry no tags (save_session stores note+timestamp only),
-        # so a tags-filtered recall must not return them: they can never match
-        # the filter, and being appended first they would crowd the limit ahead
-        # of the tagged personal rows the caller asked for.
-        if scope in ("session", "all") and not tags_filter:
-            session_notes = context.session_memories
-            for entry in session_notes:
-                if query and query.lower() not in entry["note"].lower():
-                    continue
-                results.append({"layer": "session", "note": entry["note"], "timestamp": entry["timestamp"]})
 
         if scope in ("personal", "all"):
             from sqlalchemy import text

@@ -63,21 +63,6 @@ def test_discard_pending_injections(mgr):
     assert mgr.discard_pending_injections("c1") == []
 
 
-def test_session_memories_register_in_manager(mgr):
-    """get_session_memories must return the manager's backing list (not an
-    orphan) — agent-core memory_rw appends to it in place, and a get()-only
-    list would never persist, losing every recall across turns."""
-    notes = mgr.get_session_memories("c1")
-    notes.append({"note": "remembered", "timestamp": 1.0})
-    mgr.add_session_memory("c2", "second", 2.0)
-    assert mgr.get_session_memories("c1") == [{"note": "remembered", "timestamp": 1.0}]
-    assert [n["note"] for n in mgr.get_session_memories("c2")] == ["second"]
-    # 20-note cap with eviction
-    for i in range(25):
-        mgr.add_session_memory("c3", f"note-{i}", float(i))
-    assert [n["note"] for n in mgr.get_session_memories("c3")] == [f"note-{i}" for i in range(5, 25)]
-
-
 # ── _prepare_and_persist_user_message ──────────────────────────────
 
 

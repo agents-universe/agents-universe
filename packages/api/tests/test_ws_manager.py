@@ -81,31 +81,27 @@ async def test_connect_preserves_existing_abort_event(mgr):
 
 
 async def test_disconnect_removes_ws_but_keeps_session(mgr):
-    """When agent is running, disconnect keeps session/abort/memories."""
+    """When agent is running, disconnect keeps session/abort."""
     ws = _make_ws()
     await mgr.connect("c1", ws)
     mgr.register_session("c1", _make_session())
-    mgr.add_session_memory("c1", "note", 123.0)
 
     await mgr.disconnect("c1", ws)
 
     assert "c1" not in mgr._connections
     assert "c1" in mgr._sessions  # session preserved
     assert "c1" in mgr._abort_events  # abort event preserved
-    assert "c1" in mgr._session_memories  # memories preserved
 
 
 async def test_disconnect_cleans_all_when_no_session(mgr):
     """When no agent is running, disconnect cleans everything."""
     ws = _make_ws()
     await mgr.connect("c1", ws)
-    mgr.add_session_memory("c1", "note", 123.0)
 
     await mgr.disconnect("c1", ws)
 
     assert "c1" not in mgr._connections
     assert "c1" not in mgr._abort_events
-    assert "c1" not in mgr._session_memories
 
 
 async def test_connect_keeps_both_sockets_and_disconnect_removes_only_self(mgr):
@@ -180,31 +176,27 @@ async def test_connect_enforces_per_conversation_cap(mgr):
 # ── deregister_session ─────────────────────────────────────────────
 
 def test_deregister_session_removes_session_only_when_ws_connected(mgr):
-    """If WS is still connected, only session is removed - abort/memories stay."""
+    """If WS is still connected, only session is removed - abort stays."""
     ws = _make_ws()
     mgr._connections["c1"] = {ws}
     mgr._sessions["c1"] = _make_session()
     mgr._abort_events["c1"] = asyncio.Event()
-    mgr._session_memories["c1"] = [{"note": "x", "timestamp": 1}]
 
     mgr.deregister_session("c1")
 
     assert "c1" not in mgr._sessions
     assert "c1" in mgr._abort_events  # preserved for future messages
-    assert "c1" in mgr._session_memories
 
 
 def test_deregister_session_cleans_all_when_no_ws(mgr):
     """If no WS is connected, everything is cleaned up."""
     mgr._sessions["c1"] = _make_session()
     mgr._abort_events["c1"] = asyncio.Event()
-    mgr._session_memories["c1"] = [{"note": "x", "timestamp": 1}]
 
     mgr.deregister_session("c1")
 
     assert "c1" not in mgr._sessions
     assert "c1" not in mgr._abort_events
-    assert "c1" not in mgr._session_memories
 
 
 # ── send ───────────────────────────────────────────────────────────
@@ -364,26 +356,23 @@ async def test_send_timeout_evicts_only_half_open_socket(mgr, monkeypatch, caplo
 
 async def test_deregister_session_cleans_when_last_socket_gone(mgr):
     """Regression for the empty-set-must-pop rule: with both sockets gone,
-    deregister_session must be able to reclaim abort/memories."""
+    deregister_session must be able to reclaim abort."""
     ws1 = _make_ws()
     ws2 = _make_ws()
     await mgr.connect("c1", ws1)
     await mgr.connect("c1", ws2)
     mgr.register_session("c1", _make_session())
-    mgr.add_session_memory("c1", "note", 1.0)
 
     await mgr.disconnect("c1", ws1)
     mgr.deregister_session("c1")
     # One tab still open → preserved.
     assert "c1" in mgr._abort_events
-    assert "c1" in mgr._session_memories
 
     await mgr.disconnect("c1", ws2)
     assert "c1" not in mgr._connections
 
     mgr.deregister_session("c1")
     assert "c1" not in mgr._abort_events
-    assert "c1" not in mgr._session_memories
 
 
 # ── is_session_active / get_running_conversations ─────────────────
@@ -424,7 +413,6 @@ async def test_lifecycle_disconnect_reconnect_finish(mgr):
     await mgr.connect("c1", ws1)
     sess = _make_session()
     mgr.register_session("c1", sess)
-    mgr.add_session_memory("c1", "note", 1.0)
 
     # 1. WS disconnects - agent still running
     await mgr.disconnect("c1", ws1)
@@ -439,13 +427,12 @@ async def test_lifecycle_disconnect_reconnect_finish(mgr):
     # 3. Agent finishes
     mgr.deregister_session("c1")
     assert not mgr.is_session_active("c1")
-    # WS still connected, so abort/memories preserved
+    # WS still connected, so abort preserved
     assert "c1" in mgr._abort_events
 
     # 4. WS disconnects - everything cleaned up
     await mgr.disconnect("c1", ws2)
     assert "c1" not in mgr._abort_events
-    assert "c1" not in mgr._session_memories
 
 
 # ── Abort event survives disconnect ────────────────────────────────
@@ -551,19 +538,3 @@ async def test_disconnect_after_release_turn_cleans_up(mgr):
     await mgr.disconnect("c1", ws)
 
     assert "c1" not in mgr._abort_events
-
-
-# ── Session memory survives disconnect ─────────────────────────────
-
-async def test_session_memory_survives_disconnect(mgr):
-    """Session memories persist through disconnect when agent is running."""
-    ws = _make_ws()
-    await mgr.connect("c1", ws)
-    mgr.register_session("c1", _make_session())
-    mgr.add_session_memory("c1", "important note", 123.0)
-
-    await mgr.disconnect("c1", ws)
-
-    memories = mgr.get_session_memories("c1")
-    assert len(memories) == 1
-    assert memories[0]["note"] == "important note"

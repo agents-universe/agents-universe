@@ -2,7 +2,6 @@
   <div class="memory-panel">
     <UserKeyVaultPanel />
     <ProjectSecretsPanel />
-    <SessionMemoryList />
     <PersonalMemoryList />
     <EpisodicTimeline />
   </div>
@@ -11,7 +10,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ProjectSecretsPanel from './ProjectSecretsPanel.vue'
-import SessionMemoryList from './SessionMemoryList.vue'
 import PersonalMemoryList from './PersonalMemoryList.vue'
 import EpisodicTimeline from './EpisodicTimeline.vue'
 import UserKeyVaultPanel from './UserKeyVaultPanel.vue'

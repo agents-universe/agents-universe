@@ -321,11 +321,6 @@ export interface DynamicLoadedItem {
 
 // ── Memory ────────────────────────────────────────────────────────────────────
 
-export interface SessionNote {
-  note: string
-  timestamp: number
-}
-
 export interface PersonalMemory {
   memory_id: string
   content: string

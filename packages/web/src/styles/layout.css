@@ -3381,22 +3381,6 @@
   padding: 16px 0;
 }
 
-.session-note {
-  padding: 6px 0;
-}
-
-.session-note-time {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.session-note-text {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-  line-height: 1.5;
-}
-
 .personal-memory-item {
   padding: 8px 0;
   border-bottom: 1px solid var(--border);

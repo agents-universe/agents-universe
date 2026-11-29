@@ -339,11 +339,11 @@ backwards; `has_more` marks whether older messages remain.
 
 ## memory_rw
 
-Save/recall/update/archive agent memories. Three layers: session (ephemeral), personal (persistent), episodic (past conversation summaries).
+Save/recall/update/archive agent memories. Two layers: personal (persistent), episodic (past conversation summaries).
 
 ```
-Operations: save, save_session, recall, recall_episodes, update, archive
-Scope: project | global (for save); session | personal | all (for recall)
+Operations: save, recall, recall_episodes, update, archive
+Scope: project | global (for save); personal | all (for recall)
 Never store secrets, tokens, or passwords in memories.
 ```
 

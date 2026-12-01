@@ -456,3 +456,21 @@ async def test_send_error_redacts_password(monkeypatch):
     assert "error" in result
     assert SERVER["password"] not in result["error"]
     assert "[REDACTED:email]" in result["error"]
+
+
+# ── SSRF gate ──────────────────────────────────────────────────────────────
+
+
+def test_connect_imap_blocks_private_host_without_opt_in():
+    """IMAP connects must run the same SSRF gate as SMTP send and the API
+    test endpoint — without it, list/get/download would open a TCP connection
+    to a private/metadata host the send path rejects."""
+    from agent_core.tools.email import _connect_imap
+
+    server = dict(SERVER, allow_private_network=False, imap_host="127.0.0.1")
+    with pytest.raises(RuntimeError, match="Blocked mail host"):
+        _connect_imap(server)
+
+    server = dict(SERVER, allow_private_network=False, imap_host="169.254.169.254")
+    with pytest.raises(RuntimeError, match="Blocked mail host"):
+        _connect_imap(server)

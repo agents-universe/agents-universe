@@ -1483,3 +1483,36 @@ async def test_proxy_credentials_absent_from_failure_log(
     assert result.get("exit_code") == 3, result
     assert "not-a-real-secret" not in caplog.text
     assert "[REDACTED:PROXY_URL]" in caplog.text
+
+
+def test_validate_bash_substitution_sees_prior_line_assignment(tmp_path):
+    """A variable assigned on line 1 must satisfy `$d` inside a substitution
+    on line 2 — the payload scan used to validate in isolation and falsely
+    rejected every `$(cmd $var)` with "not assigned in this command" even
+    though the script had already assigned it."""
+    from agent_core.tools.code_executor import CodeExecutorTool
+
+    assert (
+        CodeExecutorTool._validate_bash(
+            "d=data\nout=$(cat $d/input.txt)", tmp_path
+        )
+        is None
+    )
+    assert (
+        CodeExecutorTool._validate_bash(
+            "d=data\necho $(cat $d/input.txt)", tmp_path
+        )
+        is None
+    )
+    # Security posture unchanged: tainted (substitution-captured) names are
+    # still rejected inside payloads, absolute paths still blocked.
+    assert (
+        CodeExecutorTool._validate_bash(
+            "x=$(echo /etc/passwd)\nout=$(cat $x)", tmp_path
+        )
+        is not None
+    )
+    assert (
+        CodeExecutorTool._validate_bash("out=$(cat /etc/passwd)", tmp_path)
+        is not None
+    )

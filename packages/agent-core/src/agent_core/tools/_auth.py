@@ -260,9 +260,9 @@ async def list_email_servers(context: ToolContext) -> list[dict]:
         result = await context.db_session.execute(
             text(
                 f"SELECT {_EMAIL_COLUMNS} FROM email_servers "
-                "WHERE user_id = :uid AND enabled = 1 ORDER BY slug"
+                "WHERE user_id = :uid AND enabled = :enabled ORDER BY slug"
             ),
-            {"uid": context.user_id},
+            {"uid": context.user_id, "enabled": True},
         )
     except Exception as e:  # table absent on a pre-migration DB
         _log.warning("list_email_servers failed: %s", e)
@@ -287,9 +287,9 @@ async def get_email_server(context: ToolContext, slug: str) -> dict:
     result = await context.db_session.execute(
         text(
             f"SELECT {_EMAIL_COLUMNS}, encrypted_password FROM email_servers "
-            "WHERE user_id = :uid AND slug = :slug AND enabled = 1"
+            "WHERE user_id = :uid AND slug = :slug AND enabled = :enabled"
         ),
-        {"uid": context.user_id, "slug": slug},
+        {"uid": context.user_id, "slug": slug, "enabled": True},
     )
     row = result.first()
     if not row:

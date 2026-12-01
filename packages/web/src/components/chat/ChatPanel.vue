@@ -360,6 +360,11 @@ function handleSubmit(payload: { content: string; config_id?: string; attachment
   // track it for the input_queued / user_message_injected confirmation
   // flow (checked BEFORE startThinking sets the flag below).
   const isInjection = convStore.isStreaming || convStore.isThinking
+  // Whether THIS send finds the turn already in the thinking phase. On a
+  // failed send the flag this call raised must be cleared — but only when it
+  // was not already set: for an injection into a thinking turn it belongs to
+  // the still-running turn, and stopThinking would wipe that turn's indicator.
+  const wasThinking = convStore.isThinking
 
   // An @-mention routes THIS turn to the mentioned agent (backend resolves
   // the definition by slug per message). Mid-run injections cannot switch -
@@ -401,11 +406,12 @@ function handleSubmit(payload: { content: string; config_id?: string; attachment
     // same content . The composer draft already stays for retry.
     convStore.removeMessage(optimisticId)
     if (isInjection) convStore.unregisterInjectedMessage(optimisticId)
-    // Only clear the thinking flag this send raised — for an injection it
-    // belongs to the still-running turn (isInjection was read BEFORE
-    // startThinking), and stopThinking would wipe that turn's indicator
-    // for the rest of its execution.
-    if (!isInjection) convStore.stopThinking()
+    // Only clear the thinking flag THIS send raised. An injection into a
+    // turn that was already thinking must keep that turn's indicator, but an
+    // injection into a turn that was merely streaming (isThinking was false)
+    // raised a flag of its own — leaving it set would mislabel the rest of
+    // the streaming turn as "thinking" until stream end.
+    if (!wasThinking) convStore.stopThinking()
     convStore.addMessage({
       id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',

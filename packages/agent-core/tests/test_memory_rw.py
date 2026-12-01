@@ -277,3 +277,27 @@ async def test_update_rejects_secret_shapes_in_tags(memories_db):
 
     row = (await memories_db.execute(text("SELECT tags FROM personal_memories"))).first()
     assert row.tags is None
+
+
+@pytest.mark.asyncio
+async def test_recall_rejects_save_scopes(memories_db):
+    """scope='project'/'global' is valid for save but meaningless for recall —
+    silently returning [] would read as "no memories found" instead of a
+    wrong-scope call (mirror of the save-side guard)."""
+    tool = MemoryRWTool()
+    ctx = _context(memories_db)
+
+    await tool.execute({"operation": "save", "content": "keepme", "tags": ["x"]}, ctx)
+
+    for bad_scope in ("project", "global"):
+        result = await tool.execute(
+            {"operation": "recall", "scope": bad_scope, "query": "keepme"},
+            ctx,
+        )
+        assert "error" in result, bad_scope
+        assert bad_scope in result["error"]
+
+    # personal/all still work
+    result = await tool.execute({"operation": "recall", "scope": "personal"}, ctx)
+    assert "error" not in result
+    assert any(m["content"] == "keepme" for m in result["memories"])

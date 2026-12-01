@@ -206,7 +206,7 @@ class MemoryRWTool(Tool):
                 "pid": project_id,
                 "content": content,
                 "tags": json.dumps(tags) if tags else None,
-                "created_by": f"agent",
+                "created_by": "agent",
                 "created_at": now,
                 # Bound, not the literal 0: the column is Boolean — PostgreSQL
                 # has no implicit integer→boolean cast.
@@ -228,6 +228,11 @@ class MemoryRWTool(Tool):
 
     async def _op_recall(self, params: dict, context: ToolContext) -> dict:
         scope = params.get("scope", "all")
+        # The parameters schema lists save scopes too — a scope like
+        # "project"/"global" would silently return zero results and read as
+        # "no memories found". Reject instead of guessing (mirror of save).
+        if scope not in ("personal", "all"):
+            return {"error": f"recall supports scope 'personal' or 'all' only, got {scope!r}"}
         query = params.get("query")
         tags_filter = _coerce_tags(params.get("tags"))
         # Clamp hard: a negative limit would slice from the END of the result

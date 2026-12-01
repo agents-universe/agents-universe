@@ -238,3 +238,20 @@ async def test_info_xlsx_sheets(tmp_path):
     )
     assert result["meta"]["sheets"] == ["A", "B"]
     assert "text" not in result
+
+
+async def test_info_upload_store_docx(tmp_path):
+    """info on an in-memory upload must not NameError on `stream`."""
+    import docx
+    doc = docx.Document()
+    doc.add_paragraph("上传的简历")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    result = await DocReaderTool().execute(
+        {"operation": "info", "path": ".tmp/media/c1/resume.docx"},
+        _context(tmp_path, upload_file_lookup=lambda name: buf.getvalue()),
+    )
+    assert result["format"] == "docx"
+    assert result["meta"]["paragraphs"] == 1
+    assert "error" not in result

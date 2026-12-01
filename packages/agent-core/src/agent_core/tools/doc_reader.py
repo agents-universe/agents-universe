@@ -151,23 +151,24 @@ def _read(suffix, target: Path, data: bytes | None, rel_path: str,
 
 def _info(suffix, target: Path, data: bytes | None, rel_path: str,
           max_pages: int, sheet) -> dict[str, Any]:
+    stream = _open_bytes(data)
     if suffix == ".docx":
         import docx
-        doc = docx.Document(str(target)) if data is None else docx.Document(stream)
+        doc = docx.Document(str(target)) if stream is None else docx.Document(stream)
         return {
             "path": rel_path, "format": "docx",
             "meta": {"paragraphs": len(doc.paragraphs), "tables": len(doc.tables)},
         }
     if suffix == ".pdf":
         from pypdf import PdfReader
-        reader = PdfReader(str(target)) if data is None else PdfReader(stream)
+        reader = PdfReader(str(target)) if stream is None else PdfReader(stream)
         if reader.is_encrypted:
             raise ValueError("PDF is encrypted — cannot read")
         return {"path": rel_path, "format": "pdf", "meta": {"pages": len(reader.pages)}}
     if suffix in (".xlsx", ".xlsm"):
         import openpyxl
         wb = openpyxl.load_workbook(str(target), read_only=True, data_only=True) \
-            if data is None else openpyxl.load_workbook(stream, read_only=True, data_only=True)
+            if stream is None else openpyxl.load_workbook(stream, read_only=True, data_only=True)
         try:
             return {
                 "path": rel_path, "format": suffix.lstrip("."),

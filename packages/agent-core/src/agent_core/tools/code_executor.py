@@ -555,7 +555,8 @@ class CodeExecutorTool(Tool):
                         body = body[:-1] + lines[idx]
                         idx += 1
                     reason = CodeExecutorTool._validate_substitutions(
-                        body, buffer_start, project_root, single_quotes_literal=False
+                        body, buffer_start, project_root, single_quotes_literal=False,
+                        assigned=assigned, tainted=tainted,
                     )
                     if reason:
                         return reason
@@ -625,7 +626,10 @@ class CodeExecutorTool(Tool):
                 # puts the captured value into a path argument), so the whole
                 # line goes through validate_command with substitution-captured
                 # names tracked as tainted.
-                reason = CodeExecutorTool._validate_substitutions(stripped, buffer_start, project_root)
+                reason = CodeExecutorTool._validate_substitutions(
+                    stripped, buffer_start, project_root,
+                    assigned=assigned, tainted=tainted,
+                )
                 if reason:
                     return reason
                 try:
@@ -709,7 +713,8 @@ class CodeExecutorTool(Tool):
 
     @staticmethod
     def _validate_substitutions(
-        line: str, line_num: int, project_root: Path, *, single_quotes_literal: bool = True
+        line: str, line_num: int, project_root: Path, *, single_quotes_literal: bool = True,
+        assigned: set[str] | None = None, tainted: set[str] | None = None,
     ) -> str | None:
         """Validate command-substitution payloads in lines that are otherwise
         skipped by _validate_bash (unquoted heredoc bodies, assignment values).
@@ -722,12 +727,19 @@ class CodeExecutorTool(Tool):
         validated (the inner one is a harmless data command). In an unquoted
         heredoc body quotes are plain characters to bash (substitution still
         runs), so single_quotes_literal=False.
+
+        assigned/tainted carry the per-script variable state (names assigned
+        on earlier lines, names fed by command substitution) into the payload
+        scan — without them a payload referencing `$d` after `d=data` on a
+        previous line is falsely rejected as "not assigned in this command".
         """
         reason = _check_all_substitutions(
             line,
             cwd=project_root,
             root=project_root,
             single_quotes_literal=single_quotes_literal,
+            assigned_vars=assigned,
+            tainted_vars=frozenset(tainted) if tainted else None,
         )
         if reason:
             return f"Line {line_num}: command substitution blocked: {reason}"

@@ -98,6 +98,43 @@ async def test_returns_all_tasks_without_plan_event(client, db, make_project):
     assert {t["task_id"] for t in resp.json()} == {t1, t2}
 
 
+async def test_empty_latest_plan_returns_no_stale_tasks(client, db, make_project):
+    # 最新 plan 合法地为空（planner 先发 task_plan_created 再对空列表早退）
+    # → 必须返回空列表，而不是掉进回退分支把旧 plan 的行当现状返回
+    project = await make_project()
+    conv = await _make_conversation(client, db, project)
+    old = f"t-{_uid()}"
+    _add_plan_event(db, conv.conversation_id, 0, [old])
+    _add_task(db, conv.conversation_id, old, "旧任务", 0, status="completed")
+    _add_plan_event(db, conv.conversation_id, 1, [])
+    await db.commit()
+
+    resp = await client.get(f"/api/conversations/{conv.conversation_id}/tasks")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_load_active_task_plan_filters_to_latest_plan(client, db, make_project):
+    # 多次 plan_task 后 agent_tasks 累积、sequence_num 每个 plan 从 0 重排：
+    # 上下文注入只应渲染最新 plan，否则新旧任务按重复编号交错
+    project = await make_project()
+    conv = await _make_conversation(client, db, project)
+    a1, a2, b1 = (f"t-{_uid()}" for _ in range(3))
+    _add_plan_event(db, conv.conversation_id, 0, [a1, a2])
+    _add_task(db, conv.conversation_id, a1, "旧任务一", 0, status="completed")
+    _add_task(db, conv.conversation_id, a2, "旧任务二", 1, status="completed")
+    _add_plan_event(db, conv.conversation_id, 1, [b1])
+    _add_task(db, conv.conversation_id, b1, "新任务一", 0, status="pending")
+    await db.commit()
+
+    from api.services.agent_turn import _load_active_task_plan
+
+    ctx = await _load_active_task_plan(db, conv.conversation_id)
+    assert "新任务一" in ctx
+    assert "旧任务一" not in ctx
+    assert "旧任务二" not in ctx
+
+
 async def test_returns_all_tasks_when_plan_payload_corrupt(client, db, make_project):
     # 事件 payload 无 tasks 列表（截断/损坏）→ 回退返回全部行
     project = await make_project()

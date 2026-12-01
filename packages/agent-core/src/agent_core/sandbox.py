@@ -489,7 +489,9 @@ def split_logical_lines(command: str) -> list[tuple[str, bool]]:
 
 
 def _check_all_substitutions(
-    text: str, *, cwd: Path, root: Path, single_quotes_literal: bool = True
+    text: str, *, cwd: Path, root: Path, single_quotes_literal: bool = True,
+    assigned_vars: set[str] | frozenset[str] | None = None,
+    tainted_vars: frozenset[str] | None = None,
 ) -> str | None:
     """Validate command-substitution payloads at EVERY nesting level.
 
@@ -523,7 +525,10 @@ def _check_all_substitutions(
             if end == -1:
                 break
             payload = text[i + 1 : end]
-            reason = _validate_substitution_payload(payload, cwd=cwd, root=root)
+            reason = _validate_substitution_payload(
+                payload, cwd=cwd, root=root,
+                assigned_vars=assigned_vars, tainted_vars=tainted_vars,
+            )
             if reason:
                 return reason
             i = end + 1
@@ -533,7 +538,10 @@ def _check_all_substitutions(
             if close is None:
                 return "Unclosed $(...); refusing to run"
             payload = text[i + 2 : close]
-            reason = _validate_substitution_payload(payload, cwd=cwd, root=root)
+            reason = _validate_substitution_payload(
+                payload, cwd=cwd, root=root,
+                assigned_vars=assigned_vars, tainted_vars=tainted_vars,
+            )
             if reason:
                 return reason
             i = close + 1
@@ -542,7 +550,11 @@ def _check_all_substitutions(
     return None
 
 
-def _validate_substitution_payload(payload: str, *, cwd: Path, root: Path) -> str | None:
+def _validate_substitution_payload(
+    payload: str, *, cwd: Path, root: Path,
+    assigned_vars: set[str] | frozenset[str] | None = None,
+    tainted_vars: frozenset[str] | None = None,
+) -> str | None:
     """Validate one $(...) payload as its own command."""
     payload = payload.strip()
     if not payload:
@@ -550,8 +562,15 @@ def _validate_substitution_payload(payload: str, *, cwd: Path, root: Path) -> st
     if payload.startswith("<"):
         return "Command substitution reading a file ($(< ...)) is not allowed"
     # The payload may itself nest further substitutions — validate_command
-    # re-enters _check_all_substitutions for those.
-    return validate_command(payload, cwd=cwd, project_root=root, allow_substitution=True)
+    # re-enters _check_all_substitutions for those. assigned/tainted seed the
+    # payload's variable state from the enclosing command: `d=data` on an
+    # earlier line (or earlier in this command) must satisfy `$d` inside the
+    # payload, while tainted names stay rejected as path arguments.
+    return validate_command(
+        payload, cwd=cwd, project_root=root, allow_substitution=True,
+        pre_assigned_vars=set(assigned_vars) if assigned_vars else None,
+        tainted_vars=tainted_vars,
+    )
 
 _GIT_SUBCOMMANDS = frozenset({
     "status", "diff", "log", "show", "add", "commit", "push", "pull", "fetch",
@@ -930,6 +949,17 @@ def validate_command(
     root = Path(project_root).resolve()
     temp = Path(tempfile.gettempdir()).resolve()
 
+    # Variable names assigned earlier in this command string. Only these may
+    # appear in later path arguments ($f) — their values were validated at the
+    # assignment site. Host env vars ($HOME, $PATH) expand to anything.
+    # pre_assigned_vars seeds the set from earlier lines of the same script
+    # (code_executor's per-line validator): an assignment on line 1 is still
+    # in effect on line 3, and its value was checked when the line passed.
+    # Computed BEFORE the substitution scan below so payload validation
+    # (`out=$(cat $d/x)` after `d=data`) sees the same variable state as the
+    # surrounding command instead of rejecting a name the script assigned.
+    assigned_vars = set(pre_assigned_vars or ())
+
     # Every substitution payload — at every nesting level — must pass
     # validation as its own command. A single-level scan misses the OUTER
     # layers of nested $(...), which bash still executes (echo "$(cat $(echo
@@ -937,17 +967,12 @@ def validate_command(
     # checked). Runs on the whole command so unquoted heredoc bodies (which
     # execute substitutions) are covered too.
     if allow_substitution and ("$(" in command or "`" in command):
-        reason = _check_all_substitutions(command, cwd=cwd, root=root)
+        reason = _check_all_substitutions(
+            command, cwd=cwd, root=root,
+            assigned_vars=assigned_vars, tainted_vars=tainted_vars,
+        )
         if reason:
             return reason
-
-    # Variable names assigned earlier in this command string. Only these may
-    # appear in later path arguments ($f) — their values were validated at the
-    # assignment site. Host env vars ($HOME, $PATH) expand to anything.
-    # pre_assigned_vars seeds the set from earlier lines of the same script
-    # (code_executor's per-line validator): an assignment on line 1 is still
-    # in effect on line 3, and its value was checked when the line passed.
-    assigned_vars = set(pre_assigned_vars or ())
 
     # Each logical line is a separate command: tokenizing the whole string at
     # once let a later line's command word be read as an argument of the first
@@ -968,7 +993,8 @@ def validate_command(
                 # its output reaching stdout. Scan each unquoted body line
                 # with quotes treated as literal characters.
                 reason = _check_all_substitutions(
-                    line, cwd=cwd, root=root, single_quotes_literal=False
+                    line, cwd=cwd, root=root, single_quotes_literal=False,
+                    assigned_vars=assigned_vars, tainted_vars=tainted_vars,
                 )
                 if reason:
                     return reason

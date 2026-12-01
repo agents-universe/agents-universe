@@ -24,6 +24,7 @@ from api.services.compression import (
 )
 from api.services.conversation_runs import latest_run
 from api.services.running_counts import compute_running_counts
+from api.services.task_plan import latest_plan_task_ids
 from api.websocket.manager import manager as ws_manager
 
 router = APIRouter(prefix="/api")
@@ -528,27 +529,11 @@ async def list_tasks(
     # agent_tasks 里（无 plan 版本列），task_plan_created 事件按 sequence
     # 单调递增，取最后一条解析出任务 id 即可区分新旧 plan。无事件或载荷
     # 损坏（如 _bounded_json 截断后的最小信封）时回退返回全部行。
-    latest = await db.execute(
-        select(TaskEvent)
-        .where(
-            TaskEvent.conversation_id == conversation_id,
-            TaskEvent.event_type == "task_plan_created",
-        )
-        .order_by(TaskEvent.sequence.desc())
-        .limit(1)
-    )
-    evt = latest.scalar_one_or_none()
-    task_ids: list[str] | None = None
-    if evt is not None:
-        plan_tasks = _safe_payload(evt.payload).get("tasks")
-        if isinstance(plan_tasks, list):
-            task_ids = [
-                str(t.get("id"))
-                for t in plan_tasks
-                if isinstance(t, dict) and t.get("id")
-            ]
+    # `is not None`（非真值判断）：最新 plan 合法地为空时必须返回空列表，
+    # 而不是掉进回退分支把旧 plan 的行当现状返回。
+    task_ids = await latest_plan_task_ids(db, conversation_id)
     query = select(AgentTask).where(AgentTask.conversation_id == conversation_id)
-    if task_ids:
+    if task_ids is not None:
         query = query.where(AgentTask.task_id.in_(task_ids))
     result = await db.execute(query.order_by(AgentTask.sequence_num))
     tasks = result.scalars().all()

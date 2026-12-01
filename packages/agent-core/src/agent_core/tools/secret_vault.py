@@ -191,7 +191,10 @@ class SecretVaultTool(Tool):
                 if updates:
                     from datetime import datetime, timezone
                     updates.append("updated_at = :now")
-                    sql_params["now"] = datetime.now(timezone.utc).isoformat()
+                    # Real datetime, not an ISO string: raw text() statements
+                    # bypass the UTCDateTime TypeDecorator, and strict drivers
+                    # (asyncpg) reject a str bound to a timestamp parameter.
+                    sql_params["now"] = datetime.now(timezone.utc)
                     await context.db_session.execute(
                         text(
                             f"UPDATE user_tokens SET {', '.join(updates)} "

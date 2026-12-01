@@ -162,6 +162,10 @@ def _connect_imap(server: dict[str, Any]):
 
     timeout = int(server.get("timeout_seconds") or _DEFAULT_TIMEOUT)
     host, port, security = server["imap_host"], server["imap_port"], server["imap_security"]
+    # SSRF gate at connect time — same policy as the SMTP send path and the
+    # API test endpoint: without this, list/get/download would happily open a
+    # TCP connection to a private/metadata host the send path rejects.
+    _validate_host(server, host, port)
     if security == "ssl":
         client = imaplib.IMAP4_SSL(host, port, timeout=timeout)
     else:

@@ -2279,12 +2279,17 @@ async def _load_active_task_plan(db, conversation_id: str) -> str:
     """Return a formatted task plan if there are any tasks for this conversation."""
     from sqlalchemy import select
     from api.models.conversation import AgentTask
+    from api.services.task_plan import latest_plan_task_ids
 
-    result = await db.execute(
-        select(AgentTask)
-        .where(AgentTask.conversation_id == conversation_id)
-        .order_by(AgentTask.sequence_num)
-    )
+    query = select(AgentTask).where(AgentTask.conversation_id == conversation_id)
+    # Only the newest plan's rows: sequence_num restarts per plan and old rows
+    # accumulate, so loading everything interleaves plans with duplicate
+    # numbering (the user's task panel shows only the newest plan).
+    # None = no usable plan event → legacy fallback to all rows.
+    plan_ids = await latest_plan_task_ids(db, conversation_id)
+    if plan_ids is not None:
+        query = query.where(AgentTask.task_id.in_(plan_ids))
+    result = await db.execute(query.order_by(AgentTask.sequence_num))
     tasks = result.scalars().all()
     if not tasks:
         return ""

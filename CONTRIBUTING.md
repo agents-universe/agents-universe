@@ -99,7 +99,7 @@ pre-commit install
    ```
 
 3. **自动发布镜像** — 推送 `v*` tag 会触发 `Release image` workflow（`.github/workflows/release-image.yml`）：构建根 `Dockerfile` 的 `final` 阶段（nginx Web + Python API 合并镜像）并推送到 Docker Hub 的 `chas3/agents-universe`，同时打 **`vX.Y.Z`**、**`X.Y.Z`** 与 **`latest`** 三个 tag。同一 tag 也会并行触发 `CI` 的测试 job——测试**不**门禁镜像推送，发布后请确认两个 workflow 都是绿的再对外宣布。
-4. **`latest` 跟随最近一次发布** — 要求可复现的部署请 pin 精确版本（如 `chas3/agents-universe:v1.7.0`）；`latest` 仅作便捷指针。
+4. **`latest` 跟随最近一次发布** — 要求可复现的部署请 pin 精确版本（如 `chas3/agents-universe:v1.8.0`）；`latest` 仅作便捷指针。
 
 前置条件（仓库管理员一次性配置）：GitHub 仓库 secrets `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN`（Docker Hub 的 Read & Write access token），且 Docker Hub 上 `chas3/agents-universe` 仓库已存在。
 

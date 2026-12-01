@@ -36,6 +36,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Mirror the upgrade guard: SQLite has no ALTER COLUMN ... TYPE either,
+    # so the shrink-back needs the same table-rebuild path.
+    if op.get_bind().dialect.name == "sqlite":
+        with op.batch_alter_table("messages") as batch_op:
+            batch_op.alter_column(
+                "knowledge_refs",
+                type_=sa.Unicode(2000),
+                existing_type=sa.UnicodeText(),
+                existing_nullable=True,
+            )
+        return
     op.alter_column(
         'messages',
         'knowledge_refs',

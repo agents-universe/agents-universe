@@ -83,8 +83,24 @@ def downgrade() -> None:
         sa.PrimaryKeyConstraint("workspace_id", "user_id"),
     )
 
-    # Drop global slug constraint, re-add workspace_id column and composite constraint
-    op.drop_constraint("uq_project_slug", "projects", type_="unique")
-    op.add_column("projects", sa.Column("workspace_id", sa.String(length=36), nullable=True))
-    op.create_foreign_key(None, "projects", "workspaces", ["workspace_id"], ["workspace_id"])
-    op.create_unique_constraint("uq_project_slug_per_workspace", "projects", ["workspace_id", "slug"])
+    # Drop global slug constraint, re-add workspace_id column and composite
+    # constraint. SQLite mirrors upgrade(): the slug uniqueness lives in an
+    # INDEX there (not a constraint), and plain ALTER TABLE cannot add FK or
+    # UNIQUE constraints — batch mode rebuilds the table instead.
+    if op.get_bind().dialect.name == "sqlite":
+        op.drop_index("uq_project_slug", table_name="projects")
+        with op.batch_alter_table("projects") as batch_op:
+            batch_op.add_column(sa.Column("workspace_id", sa.String(length=36), nullable=True))
+            # batch mode requires a name (the rebuild renders it into CREATE
+            # TABLE; the original schema's unnamed constraint is cosmetic).
+            batch_op.create_foreign_key(
+                "fk_projects_workspace_id", "workspaces", ["workspace_id"], ["workspace_id"]
+            )
+            batch_op.create_unique_constraint(
+                "uq_project_slug_per_workspace", ["workspace_id", "slug"]
+            )
+    else:
+        op.drop_constraint("uq_project_slug", "projects", type_="unique")
+        op.add_column("projects", sa.Column("workspace_id", sa.String(length=36), nullable=True))
+        op.create_foreign_key(None, "projects", "workspaces", ["workspace_id"], ["workspace_id"])
+        op.create_unique_constraint("uq_project_slug_per_workspace", "projects", ["workspace_id", "slug"])

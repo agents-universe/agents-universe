@@ -300,11 +300,17 @@ class TestUpdate:
             )
         ).json()
 
+        # 08:30 (not */5): with the created anchor at 09:00 Asia/Shanghai,
+        # "next 08:30" and "next 09:00" are different wall-clock times for
+        # every instant, so the != assertion cannot collide. A */5 target
+        # fails whenever the suite runs in the 5 minutes before 09:00 — both
+        # crons then anchor to the same 09:00 occurrence (CI runs near the
+        # top of the hour and hit exactly that window).
         resp = await client.patch(
-            f"/api/schedules/{created['schedule_id']}", json={"cron_expr": "*/5 * * * *"}
+            f"/api/schedules/{created['schedule_id']}", json={"cron_expr": "30 8 * * *"}
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["cron_expr"] == "*/5 * * * *"
+        assert resp.json()["cron_expr"] == "30 8 * * *"
         assert resp.json()["next_run_at"] != created["next_run_at"]
 
     async def test_disabling_clears_next_run(self, client, db, make_project):

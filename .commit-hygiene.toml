@@ -64,6 +64,9 @@ allowed_hosts = [
   "duckduckgo.com",
   "w3.org",                # SVG XML namespace
   "docker.internal",       # host.docker.internal in the nginx dev config
+  "sgroup.qq.com",         # QQ official bot API (channel_clients outbound base)
+  "bots.qq.com",           # QQ bot access-token endpoint
+  "qyapi.weixin.qq.com",   # WeCom self-built app API (channel_clients)
 ]
 
 # Corporate/intranet suffixes: rejected even when the host also carries an

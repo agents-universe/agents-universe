@@ -1,6 +1,8 @@
 """SQLAlchemy ORM models."""
 from ..database import Base
 from .agent import Agent
+from .channel_app import ChannelApp
+from .channel_binding import ChannelBinding
 from .conversation import AgentTask, Conversation, Message
 from .email_server import EmailServer
 from .conversation_run import ConversationRun
@@ -30,6 +32,7 @@ __all__ = [
     "PersonalMemory", "EpisodicMemory",
     "MCPServer",
     "EmailServer",
+    "ChannelApp", "ChannelBinding",
     "AutomationScript", "ScriptRun",
     "ScheduledTask", "ScheduledTaskRun",
 ]

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **QQ / 企业微信群助手渠道** - 新增群聊渠道集成：**Settings → 外部集成 → 群助手渠道** 两段式配置——「渠道应用」（`channel_apps`，QQ 开放平台机器人 AppID/Secret/Token/Ed25519 验签公钥 或 企微自建应用 Corpid/AgentId/CorpSecret/回调 Token/EncodingAESKey；多字段凭证合成一个 AES-256-GCM JSON blob 存 `encrypted_credentials`，接口只回 `key_hint`；测试连接换 token；一键复制能力型回调 URL）+「群绑定」（`channel_bindings`，`group_openid`/`chatid` → 项目 + 可选 agent slug + 持久化/@触发/启用三开关，`(app, group)` 唯一，改绑自动清粘性会话）。公开 webhook `/api/channels/hooks/{qq|wecom}/{path_secret}` 三重门禁（`CHANNELS_ENABLED` 总开关 → path_secret 能力 URL → 平台验签：QQ Ed25519(timestamp+nonce+body) 与 URL challenge、企微 SHA1+AES-256-CBC 解密且 receiveid 必须等于 corpid，全部 fail-closed，`services/channel_crypto.py` 往返单测）；**@我时触发 + 可查历史**：非 @ 消息只落库（`[显示名]` 前缀、`source='channel'` 会话**保留在侧边栏**供回看），@ 消息以 `run_turn(interactive=False)` headless 跑绑定智能体（复用 `claim_turn` 忙则 skip、`agent_turn_slot_guard` 槽位、`ChannelTransport` 捕 `stream_end.message_id`、`conversation_updated` 提示），webhook 秒回 200、LLM 后台 `create_task`（平台慢回调会重试）；回复经固定 base URL 的 `QQClient`（被动 msg_id 窗口）/`WeComClient`（`appchat/send`）推回群，异常全量脱敏。`load_conversation_history` 注入条件扩展到 `source='channel'` 轮次（群历史可超 200 条预载）。配套：新全局智能体 `group-assistant`（群助手，orchestrator 路由表补行）、知识模板 `integrations/channel-integrations`（categories.yaml 四分类注册）、实施指南 §14 recipe、CLAUDE.md 约定 16、`.env.example` 注释开关、web 渠道分区表单（密钥编辑留空=保留、i18n 中英）。测试：crypto 往返/验签真假、apps/bindings CRUD 无密钥回显、webhook fixture 六态（坏签名/未绑定/非@只落库/@ 触发出站/总开关 403/忙 skip）、pipeline 粘性建会话——平台 HTTP 全部桩接，无真实 QQ/企微调用
+
 ## [1.8.0] - 2026-12-01
 
 ### 变更

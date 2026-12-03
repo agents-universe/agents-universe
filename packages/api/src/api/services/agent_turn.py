@@ -294,6 +294,9 @@ async def run_turn(
             # every ORM instance — reading conv.tokens_used at turn end would
             # then raise MissingGreenlet under the async driver.
             conv_tokens_at_start = conv.tokens_used
+            # Snapshot too: later commits (mcp_sync, persists) expire the
+            # instance; the channel-history injection below reads it far on.
+            conv_source = conv.source
 
             # Headless callers (scheduled fires, the published SSE endpoint)
             # reach this kernel without the REST/WS authorization gate. A user
@@ -761,9 +764,14 @@ async def run_turn(
                     _log.warning("repo_graph tool injection failed: %s", exc)
 
             # Isolated delegated turns get a bounded way to page conversation
-            # history (they are started with none preloaded). Root turns never
-            # see it, and it is not declarable in agent frontmatter.
-            if nested and settings.agent_delegation_isolated_context:
+            # history (they are started with none preloaded). Channel group
+            # turns get it too: the transcript is the group's history and can
+            # outgrow the 200-message preload, so the 群助手 must be able to
+            # page older rows. Root turns of ordinary conversations never see
+            # it, and it is not declarable in agent frontmatter.
+            if (nested and settings.agent_delegation_isolated_context) or (
+                conv_source == "channel"
+            ):
                 try:
                     from agent_core.tools.conversation_history import LoadConversationHistoryTool
                     agent.add_tools({"load_conversation_history": LoadConversationHistoryTool()})

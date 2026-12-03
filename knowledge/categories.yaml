@@ -28,6 +28,7 @@ categories:
       - skills/ui-patterns
       - integrations/custom-api
       - integrations/mcp-servers
+      - integrations/channel-integrations
       - integrations/skill-sources
   - slug: legacy-modernization
     label:
@@ -43,6 +44,7 @@ categories:
       - system/history
       - integrations/custom-api
       - integrations/mcp-servers
+      - integrations/channel-integrations
       - integrations/skill-sources
       - technical/legacy-architecture
       - technical/legacy-data-model
@@ -67,6 +69,7 @@ categories:
       - system/history
       - integrations/custom-api
       - integrations/mcp-servers
+      - integrations/channel-integrations
       - integrations/skill-sources
       - technical/data-source-map
       - technical/data-model
@@ -91,6 +94,7 @@ categories:
       - skills/support-scripts
       - integrations/custom-api
       - integrations/mcp-servers
+      - integrations/channel-integrations
       - integrations/skill-sources
   - slug: docs
     label:

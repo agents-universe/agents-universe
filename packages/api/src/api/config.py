@@ -79,6 +79,11 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = True
     scheduler_timezone: str = "Asia/Shanghai"
 
+    # QQ / WeCom group-channel webhooks (routers/channel_webhooks.py). When
+    # false the public hook endpoints answer 403; management CRUD in
+    # Settings → 外部集成 keeps working so rows can still be edited.
+    channels_enabled: bool = True
+
     # Agent-to-agent delegation: an agent that lacks a capability hands the
     # subtask to another agent (see services/delegation.py). Delegation is a
     # privilege-escalation surface — a narrow agent can borrow a broad one's

@@ -538,6 +538,183 @@
               {{ emailMessage.ok ? '✓' : '✗' }} {{ emailMessage.text }}
             </span>
           </div>
+
+          <!-- QQ / 企业微信 渠道应用 + 群绑定 -->
+          <div class="token-section mcp-section">
+            <div class="token-section-title">
+              <MessageSquare :size="14" class="token-section-icon" />
+              <span>{{ t('tokenConfig.channelTitle') }}</span>
+            </div>
+            <p class="token-section-hint">{{ t('tokenConfig.channelHint') }}</p>
+
+            <!-- Channel app add/edit form -->
+            <div v-if="showChannelForm" class="token-edit-block mcp-edit-block">
+              <div class="mcp-form-grid">
+                <select v-model="channelForm.platform" class="input">
+                  <option value="qq">QQ</option>
+                  <option value="wecom">WeCom 企业微信</option>
+                </select>
+                <input v-model="channelForm.display_name" class="input" type="text" :placeholder="t('tokenConfig.channelNamePlaceholder')" />
+                <input v-model="channelForm.slug" class="input" type="text" :placeholder="t('tokenConfig.channelSlugPlaceholder')" />
+                <input v-model="channelForm.app_id" class="input" type="text" :placeholder="channelForm.platform === 'qq' ? t('tokenConfig.channelQqAppIdPlaceholder') : t('tokenConfig.channelWecomCorpidPlaceholder')" />
+                <input
+                  v-if="channelForm.platform === 'wecom'"
+                  v-model="channelForm.external_agent_id"
+                  class="input"
+                  type="text"
+                  :placeholder="t('tokenConfig.channelAgentIdPlaceholder')"
+                />
+                <template v-if="channelForm.platform === 'qq'">
+                  <input
+                    v-model="channelForm.secret"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelQqSecretPlaceholder')"
+                  />
+                  <input
+                    v-model="channelForm.token"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelQqTokenPlaceholder')"
+                  />
+                  <input
+                    v-model="channelForm.public_key"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelQqPubkeyPlaceholder')"
+                  />
+                </template>
+                <template v-else>
+                  <input
+                    v-model="channelForm.corpsecret"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelCorpsecretPlaceholder')"
+                  />
+                  <input
+                    v-model="channelForm.receive_token"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelReceiveTokenPlaceholder')"
+                  />
+                  <input
+                    v-model="channelForm.encoding_aes_key"
+                    class="input"
+                    type="password"
+                    :placeholder="channelEditId ? t('tokenConfig.keyConfiguredKeepEmpty') : t('tokenConfig.channelAesKeyPlaceholder')"
+                  />
+                </template>
+                <label class="mcp-toggle">
+                  <input v-model="channelForm.enabled" type="checkbox" />
+                  {{ t('tokenConfig.enabled') }}
+                </label>
+              </div>
+              <div class="token-row-actions">
+                <button class="btn-sm" @click="saveChannelApp" :disabled="channelSaving || !channelFormReady">
+                  {{ channelSaving ? t('common.saving') : t('common.save') }}
+                </button>
+                <button class="btn-sm secondary" @click="cancelChannelForm">{{ t('common.cancel') }}</button>
+              </div>
+            </div>
+            <button v-else class="btn-sm add-model-btn" @click="openChannelForm()">
+              {{ t('tokenConfig.channelAddApp') }}
+            </button>
+
+            <div v-if="channelLoading" class="token-empty-state">{{ t('common.loading') }}</div>
+            <div v-else-if="!channelApps.length" class="token-empty-state">{{ t('tokenConfig.channelEmpty') }}</div>
+            <ul v-else class="mcp-list">
+              <li v-for="s in channelApps" :key="s.channel_app_id" class="mcp-item">
+                <div class="mcp-item-main">
+                  <span class="mcp-name">{{ s.display_name || s.slug }}</span>
+                  <span class="mcp-slug">{{ s.platform === 'qq' ? 'QQ' : 'WeCom' }} · {{ s.slug }}</span>
+                  <span v-if="s.key_hint" class="token-hint-badge">{{ s.key_hint }}</span>
+                </div>
+                <div class="mcp-item-meta">
+                  <span class="mcp-url mcp-slug" :title="s.hook_url">{{ s.app_id }}</span>
+                  <span class="mcp-status" :class="s.enabled ? 'on' : 'off'">{{ s.enabled ? t('tokenConfig.enabledStatus') : t('tokenConfig.disabledStatus') }}</span>
+                  <button class="btn-sm secondary" @click="copyHookUrl(s)" :title="t('tokenConfig.channelCopyHook')">
+                    {{ t('tokenConfig.channelCopyHook') }}
+                  </button>
+                  <button class="btn-sm" @click="openChannelForm(s)">{{ t('tokenConfig.edit') }}</button>
+                  <button class="btn-sm secondary" @click="testChannelApp(s)" :disabled="channelTesting === s.channel_app_id">
+                    {{ channelTesting === s.channel_app_id ? t('common.testing') : t('common.test') }}
+                  </button>
+                  <button class="btn-sm secondary" @click="deleteChannelApp(s)">{{ t('common.delete') }}</button>
+                </div>
+              </li>
+            </ul>
+            <span v-if="channelMessage.text" class="token-inline-msg mcp-inline-msg" :class="channelMessage.ok ? 'success' : 'error'">
+              {{ channelMessage.ok ? '✓' : '✗' }} {{ channelMessage.text }}
+            </span>
+
+            <!-- 群绑定 -->
+            <div class="token-section-title" style="margin-top: 14px">
+              <Users :size="14" class="token-section-icon" />
+              <span>{{ t('tokenConfig.channelBindingsTitle') }}</span>
+            </div>
+            <p class="token-section-hint">{{ t('tokenConfig.channelBindingsHint') }}</p>
+
+            <div v-if="showBindingForm" class="token-edit-block mcp-edit-block">
+              <div class="mcp-form-grid">
+                <select v-model="bindingForm.channel_app_id" class="input">
+                  <option value="" disabled>{{ t('tokenConfig.channelAppPlaceholder') }}</option>
+                  <option v-for="a in channelApps" :key="a.channel_app_id" :value="a.channel_app_id">
+                    {{ a.display_name || a.slug }}
+                  </option>
+                </select>
+                <select v-model="bindingForm.project_id" class="input">
+                  <option value="" disabled>{{ t('tokenConfig.channelProjectPlaceholder') }}</option>
+                  <option v-for="p in projectStore.projects" :key="p.project_id" :value="p.project_id">
+                    {{ p.display_name || p.slug }}
+                  </option>
+                </select>
+                <input v-model="bindingForm.external_group_id" class="input" type="text" :placeholder="t('tokenConfig.channelGroupIdPlaceholder')" />
+                <input v-model="bindingForm.display_name" class="input" type="text" :placeholder="t('tokenConfig.channelGroupNamePlaceholder')" />
+                <input v-model="bindingForm.agent_slug" class="input" type="text" :placeholder="t('tokenConfig.channelAgentSlugPlaceholder')" />
+                <label class="mcp-toggle">
+                  <input v-model="bindingForm.inbound_enabled" type="checkbox" />
+                  {{ t('tokenConfig.channelInbound') }}
+                </label>
+                <label class="mcp-toggle">
+                  <input v-model="bindingForm.trigger_on_mention" type="checkbox" />
+                  {{ t('tokenConfig.channelTrigger') }}
+                </label>
+                <label class="mcp-toggle">
+                  <input v-model="bindingForm.enabled" type="checkbox" />
+                  {{ t('tokenConfig.enabled') }}
+                </label>
+              </div>
+              <div class="token-row-actions">
+                <button class="btn-sm" @click="saveBinding" :disabled="bindingSaving || !bindingFormReady">
+                  {{ bindingSaving ? t('common.saving') : t('common.save') }}
+                </button>
+                <button class="btn-sm secondary" @click="cancelBindingForm">{{ t('common.cancel') }}</button>
+              </div>
+            </div>
+            <button v-else class="btn-sm add-model-btn" @click="openBindingForm()">
+              {{ t('tokenConfig.channelAddBinding') }}
+            </button>
+
+            <div v-if="bindingLoading" class="token-empty-state">{{ t('common.loading') }}</div>
+            <div v-else-if="!channelBindings.length" class="token-empty-state">{{ t('tokenConfig.channelBindingsEmpty') }}</div>
+            <ul v-else class="mcp-list">
+              <li v-for="b in channelBindings" :key="b.channel_binding_id" class="mcp-item">
+                <div class="mcp-item-main">
+                  <span class="mcp-name">{{ b.display_name || b.external_group_id }}</span>
+                  <span class="mcp-slug">{{ b.external_group_id }}</span>
+                </div>
+                <div class="mcp-item-meta">
+                  <span class="mcp-slug">{{ b.agent_slug || t('tokenConfig.channelDefaultAgent') }}</span>
+                  <span class="mcp-status" :class="b.enabled ? 'on' : 'off'">{{ b.enabled ? t('tokenConfig.enabledStatus') : t('tokenConfig.disabledStatus') }}</span>
+                  <button class="btn-sm" @click="openBindingForm(b)">{{ t('tokenConfig.edit') }}</button>
+                  <button class="btn-sm secondary" @click="deleteBinding(b)">{{ t('common.delete') }}</button>
+                </div>
+              </li>
+            </ul>
+            <span v-if="bindingMessage.text" class="token-inline-msg mcp-inline-msg" :class="bindingMessage.ok ? 'success' : 'error'">
+              {{ bindingMessage.ok ? '✓' : '✗' }} {{ bindingMessage.text }}
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -547,7 +724,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KeyRound, X, Cpu, Zap, Cloud, GitBranch, BookOpen, Globe, Sparkles, Mail } from 'lucide-vue-next'
+import { KeyRound, X, Cpu, Zap, Cloud, GitBranch, BookOpen, Globe, Sparkles, Mail, MessageSquare, Users } from 'lucide-vue-next'
 import { apiFetch, ApiError } from '@/api/client'
 import { modelConfigsApi } from '@/api/modelConfigs'
 import { createProjectSecret, deleteProjectSecret, listProjectSecrets, updateProjectSecret } from '@/api/projectSecrets'
@@ -1274,6 +1451,292 @@ async function deleteEmailServer(server: EmailServerInfo) {
   }
 }
 
+// ── QQ / 企业微信 渠道应用 + 群绑定 ────────────────────────────────
+
+interface ChannelAppInfo {
+  channel_app_id: string
+  platform: 'qq' | 'wecom'
+  slug: string
+  display_name: string | null
+  app_id: string | null
+  external_agent_id: string | null
+  key_hint: string | null
+  hook_url: string
+  enabled: boolean
+}
+
+interface ChannelBindingInfo {
+  channel_binding_id: string
+  channel_app_id: string
+  project_id: string
+  external_group_id: string
+  display_name: string | null
+  agent_slug: string | null
+  conversation_id: string | null
+  inbound_enabled: boolean
+  trigger_on_mention: boolean
+  enabled: boolean
+}
+
+const channelApps = ref<ChannelAppInfo[]>([])
+const channelBindings = ref<ChannelBindingInfo[]>([])
+const channelLoading = ref(false)
+const bindingLoading = ref(false)
+const showChannelForm = ref(false)
+const showBindingForm = ref(false)
+const channelSaving = ref(false)
+const bindingSaving = ref(false)
+const channelTesting = ref<string | null>(null)
+const channelEditId = ref<string | null>(null)
+const bindingEditId = ref<string | null>(null)
+const channelMessage = reactive({ ok: true, text: '' })
+const bindingMessage = reactive({ ok: true, text: '' })
+
+const channelForm = reactive({
+  platform: 'qq' as 'qq' | 'wecom',
+  display_name: '',
+  slug: '',
+  app_id: '',
+  external_agent_id: '',
+  secret: '',
+  token: '',
+  public_key: '',
+  corpsecret: '',
+  receive_token: '',
+  encoding_aes_key: '',
+  enabled: true,
+})
+
+const bindingForm = reactive({
+  channel_app_id: '',
+  project_id: '',
+  external_group_id: '',
+  display_name: '',
+  agent_slug: '',
+  inbound_enabled: true,
+  trigger_on_mention: true,
+  enabled: true,
+})
+
+const channelFormReady = computed(() => {
+  if (!channelForm.slug.trim() || !channelForm.app_id.trim()) return false
+  // Creating needs the platform secrets; editing may keep the stored ones.
+  if (channelEditId.value !== null) return true
+  if (channelForm.platform === 'qq') {
+    return channelForm.secret !== '' && channelForm.public_key !== ''
+  }
+  return (
+    channelForm.external_agent_id.trim() !== '' &&
+    channelForm.corpsecret !== '' &&
+    channelForm.receive_token !== '' &&
+    channelForm.encoding_aes_key !== ''
+  )
+})
+
+const bindingFormReady = computed(
+  () =>
+    bindingForm.channel_app_id !== '' &&
+    bindingForm.project_id !== '' &&
+    bindingForm.external_group_id.trim() !== ''
+)
+
+function openChannelForm(app?: ChannelAppInfo) {
+  channelEditId.value = app?.channel_app_id ?? null
+  channelForm.platform = app?.platform ?? 'qq'
+  channelForm.display_name = app?.display_name ?? ''
+  channelForm.slug = app?.slug ?? ''
+  channelForm.app_id = app?.app_id ?? ''
+  channelForm.external_agent_id = app?.external_agent_id ?? ''
+  // Secrets are write-only: empty on edit means "keep stored".
+  channelForm.secret = ''
+  channelForm.token = ''
+  channelForm.public_key = ''
+  channelForm.corpsecret = ''
+  channelForm.receive_token = ''
+  channelForm.encoding_aes_key = ''
+  channelForm.enabled = app?.enabled ?? true
+  channelMessage.text = ''
+  showChannelForm.value = true
+}
+
+function cancelChannelForm() {
+  showChannelForm.value = false
+}
+
+async function loadChannelApps() {
+  channelLoading.value = true
+  try {
+    channelApps.value = await apiFetch<ChannelAppInfo[]>('/api/channel/apps')
+  } catch {
+    channelApps.value = []
+  } finally {
+    channelLoading.value = false
+  }
+}
+
+async function saveChannelApp() {
+  channelSaving.value = true
+  channelMessage.ok = true
+  channelMessage.text = ''
+  try {
+    const body = {
+      platform: channelForm.platform,
+      slug: channelForm.slug.trim(),
+      display_name: channelForm.display_name.trim() || null,
+      app_id: channelForm.app_id.trim() || null,
+      external_agent_id: channelForm.external_agent_id.trim() || null,
+      // Omitted on edit when empty — the API keeps the stored secrets.
+      secret: channelForm.secret || null,
+      token: channelForm.token || null,
+      public_key: channelForm.public_key || null,
+      corpsecret: channelForm.corpsecret || null,
+      receive_token: channelForm.receive_token || null,
+      encoding_aes_key: channelForm.encoding_aes_key || null,
+      enabled: channelForm.enabled,
+    }
+    if (channelEditId.value) {
+      await apiFetch(`/api/channel/apps/${channelEditId.value}`, { method: 'PUT', body: JSON.stringify(body) })
+    } else {
+      await apiFetch('/api/channel/apps', { method: 'POST', body: JSON.stringify(body) })
+    }
+    channelMessage.ok = true
+    channelMessage.text = t('common.saved')
+    showChannelForm.value = false
+    await loadChannelApps()
+  } catch (e) {
+    channelMessage.ok = false
+    channelMessage.text = e instanceof Error ? e.message : t('common.saveFailed')
+  } finally {
+    channelSaving.value = false
+  }
+}
+
+async function testChannelApp(app: ChannelAppInfo) {
+  channelTesting.value = app.channel_app_id
+  channelMessage.ok = true
+  channelMessage.text = ''
+  try {
+    const res = await apiFetch<{ ok: boolean; note?: string; error?: string }>(
+      `/api/channel/apps/${app.channel_app_id}/test`,
+      { method: 'POST' }
+    )
+    if (res.ok) {
+      channelMessage.ok = true
+      channelMessage.text = t('tokenConfig.channelTestOk')
+    } else {
+      channelMessage.ok = false
+      channelMessage.text = t('tokenConfig.channelTestFail', { error: res.error || t('common.connectionFailed') })
+    }
+  } catch (e) {
+    channelMessage.ok = false
+    channelMessage.text = e instanceof Error ? e.message : t('common.testFailed')
+  } finally {
+    channelTesting.value = null
+  }
+}
+
+async function deleteChannelApp(app: ChannelAppInfo) {
+  if (!window.confirm(t('tokenConfig.deleteConfirm', { name: app.display_name || app.slug }))) return
+  channelMessage.ok = true
+  channelMessage.text = ''
+  try {
+    await apiFetch(`/api/channel/apps/${app.channel_app_id}`, { method: 'DELETE' })
+    channelMessage.ok = true
+    channelMessage.text = t('common.deleted')
+    await Promise.all([loadChannelApps(), loadChannelBindings()])
+  } catch (e) {
+    channelMessage.ok = false
+    channelMessage.text = e instanceof Error ? e.message : t('common.deleteFailed')
+  }
+}
+
+async function copyHookUrl(app: ChannelAppInfo) {
+  try {
+    await navigator.clipboard.writeText(app.hook_url)
+    channelMessage.ok = true
+    channelMessage.text = t('tokenConfig.channelHookCopied')
+  } catch {
+    channelMessage.ok = false
+    channelMessage.text = app.hook_url
+  }
+}
+
+function openBindingForm(binding?: ChannelBindingInfo) {
+  bindingEditId.value = binding?.channel_binding_id ?? null
+  bindingForm.channel_app_id = binding?.channel_app_id ?? ''
+  bindingForm.project_id = binding?.project_id ?? projectStore.currentProject?.project_id ?? ''
+  bindingForm.external_group_id = binding?.external_group_id ?? ''
+  bindingForm.display_name = binding?.display_name ?? ''
+  bindingForm.agent_slug = binding?.agent_slug ?? ''
+  bindingForm.inbound_enabled = binding?.inbound_enabled ?? true
+  bindingForm.trigger_on_mention = binding?.trigger_on_mention ?? true
+  bindingForm.enabled = binding?.enabled ?? true
+  bindingMessage.text = ''
+  showBindingForm.value = true
+}
+
+function cancelBindingForm() {
+  showBindingForm.value = false
+}
+
+async function loadChannelBindings() {
+  bindingLoading.value = true
+  try {
+    channelBindings.value = await apiFetch<ChannelBindingInfo[]>('/api/channel/bindings')
+  } catch {
+    channelBindings.value = []
+  } finally {
+    bindingLoading.value = false
+  }
+}
+
+async function saveBinding() {
+  bindingSaving.value = true
+  bindingMessage.ok = true
+  bindingMessage.text = ''
+  try {
+    const body = {
+      channel_app_id: bindingForm.channel_app_id,
+      project_id: bindingForm.project_id,
+      external_group_id: bindingForm.external_group_id.trim(),
+      display_name: bindingForm.display_name.trim() || null,
+      agent_slug: bindingForm.agent_slug.trim() || null,
+      inbound_enabled: bindingForm.inbound_enabled,
+      trigger_on_mention: bindingForm.trigger_on_mention,
+      enabled: bindingForm.enabled,
+    }
+    if (bindingEditId.value) {
+      await apiFetch(`/api/channel/bindings/${bindingEditId.value}`, { method: 'PUT', body: JSON.stringify(body) })
+    } else {
+      await apiFetch('/api/channel/bindings', { method: 'POST', body: JSON.stringify(body) })
+    }
+    bindingMessage.ok = true
+    bindingMessage.text = t('common.saved')
+    showBindingForm.value = false
+    await loadChannelBindings()
+  } catch (e) {
+    bindingMessage.ok = false
+    bindingMessage.text = e instanceof Error ? e.message : t('common.saveFailed')
+  } finally {
+    bindingSaving.value = false
+  }
+}
+
+async function deleteBinding(binding: ChannelBindingInfo) {
+  if (!window.confirm(t('tokenConfig.deleteConfirm', { name: binding.display_name || binding.external_group_id }))) return
+  bindingMessage.ok = true
+  bindingMessage.text = ''
+  try {
+    await apiFetch(`/api/channel/bindings/${binding.channel_binding_id}`, { method: 'DELETE' })
+    bindingMessage.ok = true
+    bindingMessage.text = t('common.deleted')
+    await loadChannelBindings()
+  } catch (e) {
+    bindingMessage.ok = false
+    bindingMessage.text = e instanceof Error ? e.message : t('common.deleteFailed')
+  }
+}
+
 /** Services the user has configured (user_tokens and/or project_secrets) */
 const configuredIntegrationKeys = ref<Set<string>>(new Set())
 
@@ -1687,6 +2150,8 @@ onMounted(async () => {
   loadIntegrationTokens()
   loadMcpServers()
   loadEmailServers()
+  loadChannelApps()
+  loadChannelBindings()
   document.addEventListener('keydown', onKeydown)
 })
 onUnmounted(() => document.removeEventListener('keydown', onKeydown))

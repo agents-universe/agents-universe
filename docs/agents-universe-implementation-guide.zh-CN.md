@@ -657,6 +657,15 @@ MCP（Model Context Protocol）用于把外部工具服务器接入平台：
 4. 验证工具发现失败时 Agent 能降级工作；
 5. 为会写数据、发消息、删资源的工具建立确认策略。
 
+### 接入 QQ / 企微群助手渠道
+
+1. 在 QQ 开放平台（q.qq.com）注册机器人，或在企业微信后台创建自建应用，拿到凭证；
+2. **Settings → 外部集成 → 群助手渠道** 添加渠道应用（凭证加密存 `channel_apps`，接口只回 `key_hint`），测试连接后复制回调 URL；
+3. 把回调 URL 配进平台控制台（QQ 回调地址 / 企微接收消息 URL）——端点公开但三重门禁：`CHANNELS_ENABLED` → `path_secret` → 平台签名（QQ Ed25519 / 企微 SHA1+AES）；
+4. 添加群绑定（app + 项目 + `group_openid`/`chatid` + 可选 agent slug），首条消息自动建 `source='channel'` 会话；
+5. 群内 @机器人 → `routers/channel_webhooks.py` 验签解析 → `services/channel_pipeline.py` 以 `run_turn(interactive=False)` 跑绑定智能体（`claim_turn` 忙则 skip），回复经 `channel_clients` 推回群里；非 @ 消息只落库；
+6. 群聊历史即会话语料：最近 200 条预载 + `load_conversation_history` 注入给 `source='channel'` 轮次；参考 `knowledge/_template/channel-integrations.md` 与 `agents/group-assistant.agent.md`。
+
 ### 修改知识模板
 
 1. 先改 `knowledge/_template/` 和 `knowledge/categories.yaml`；

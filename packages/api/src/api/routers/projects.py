@@ -10,6 +10,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, Field
+import redis.exceptions
+from redis.asyncio import Redis
 
 _log = logging.getLogger("agents_universe.projects")
 from sqlalchemy import or_, select
@@ -23,6 +25,7 @@ from api.models.project import Project
 from api.models.project_member import ProjectMember
 from api.paths import KNOWLEDGE_TEMPLATE_DIR, PROJECTS_ROOT, PACKAGE_ROOT
 from api.project_categories import DEFAULT_CATEGORY, get_categories, get_category, get_template_slugs
+from api.services.redis_client import get_redis, get_user_display_names
 
 router = APIRouter(prefix="/api/projects")
 
@@ -61,6 +64,20 @@ async def _member_project_ids(
     return {str(pid) for pid in rows.scalars().all()}
 
 
+async def _creator_names(rdb: Redis | None, user_ids: list[str]) -> dict[str, str]:
+    """Resolve creator display names from the Redis HSET; degrade to bare ids.
+
+    Same contract as usage._display_names_for: Redis trouble must never 500
+    a listing — the opaque user_id stays on the payload as a fallback.
+    """
+    if rdb is None or not user_ids:
+        return {}
+    try:
+        return await get_user_display_names(rdb, user_ids)
+    except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError, TimeoutError):
+        return {}
+
+
 def _error(exc):
     return api_error(
         exc.status,
@@ -89,6 +106,7 @@ def _serialize_project(
     child_ids: set[str] | None = None,
     parent_slug: str | None = None,
     member_project_ids: set[str] | None = None,
+    created_by_name: str | None = None,
 ) -> dict:
     # child_ids is precomputed once for the whole listing instead of
     # one subquery per project (N+1).
@@ -110,6 +128,9 @@ def _serialize_project(
             and (child_ids is None or project.project_id not in child_ids),
         "fs_path": str(_project_fs_path(project, parent_slug)),
         "created_by": project.created_by,
+        # Human label for the creator; None when the name was never cached
+        # (SSO session churn) — UI falls back to created_by.
+        "created_by_name": created_by_name,
         "visibility": project.visibility,
         "is_owner": is_owner,
         "can_manage": is_owner or (
@@ -271,13 +292,16 @@ async def create_project(
     except Exception:
         _log.warning("Knowledge auto-index failed for project %s", project_id, exc_info=True)
 
-    return _serialize_project(project, current_user.user_id)
+    return _serialize_project(
+        project, current_user.user_id, created_by_name=current_user.display_name
+    )
 
 
 @router.get("")
 async def list_projects(
     db: AsyncSession = Depends(get_db),
     current_user: UserInfo = Depends(get_current_user),
+    rdb: Redis | None = Depends(get_redis),
 ):
     """List active projects visible to the user.
 
@@ -332,10 +356,14 @@ async def list_projects(
             )
         )
         parent_slugs = {str(pid): slug for pid, slug in parent_rows.all()}
+    # One HMGET for every creator in the listing (N+1 → 1).
+    creator_ids = list({p.created_by for p in projects if p.created_by})
+    creator_names = await _creator_names(rdb, creator_ids)
     return [
         _serialize_project(
             p, current_user.user_id, child_ids,
             parent_slugs.get(str(p.parent_id)), member_ids,
+            created_by_name=creator_names.get(p.created_by) if p.created_by else None,
         )
         for p in projects
     ]
@@ -371,6 +399,7 @@ async def get_project(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(authorize_project),
     current_user: UserInfo = Depends(get_current_user),
+    rdb: Redis | None = Depends(get_redis),
 ):
     # resolve the parent slug so child projects report their real
     # workspace path (PROJECTS_ROOT/{parent.slug}/projects/{child.slug}).
@@ -383,9 +412,13 @@ async def get_project(
     member_ids = await _member_project_ids(
         db, current_user.user_id, [project.project_id]
     )
+    names = await _creator_names(
+        rdb, [project.created_by] if project.created_by else []
+    )
     return _serialize_project(
         project, current_user.user_id,
         parent_slug=parent_slug, member_project_ids=member_ids,
+        created_by_name=names.get(project.created_by) if project.created_by else None,
     )
 
 
@@ -395,6 +428,7 @@ async def update_project_visibility(
     body: ProjectPatchBody,
     db: AsyncSession = Depends(get_db),
     current_user: UserInfo = Depends(get_current_user),
+    rdb: Redis | None = Depends(get_redis),
 ):
     """Toggle project public/private. Creator-only — members manage the
     whitelist, not the visibility itself."""
@@ -415,8 +449,12 @@ async def update_project_visibility(
     member_ids = await _member_project_ids(
         db, current_user.user_id, [project.project_id]
     )
+    names = await _creator_names(
+        rdb, [project.created_by] if project.created_by else []
+    )
     return _serialize_project(
-        project, current_user.user_id, member_project_ids=member_ids
+        project, current_user.user_id, member_project_ids=member_ids,
+        created_by_name=names.get(project.created_by) if project.created_by else None,
     )
 
 

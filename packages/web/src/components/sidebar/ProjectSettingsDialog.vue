@@ -60,7 +60,7 @@
           <p v-else-if="membersStore.error" class="error-text">{{ membersStore.error }}</p>
           <ul v-else class="member-list">
             <li v-if="project.created_by" class="member-item">
-              <span class="member-user">{{ project.created_by }}</span>
+              <span class="member-user">{{ project.created_by_name || project.created_by }}</span>
               <span class="owner-badge">{{ t('projectSettingsDialog.createdBy') }}</span>
             </li>
             <li v-for="m in membersStore.members" :key="m.user_id" class="member-item">

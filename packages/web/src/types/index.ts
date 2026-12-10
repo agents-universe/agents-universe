@@ -19,6 +19,8 @@ export interface Project {
   /** Non-canonical locale variants of category_label (label stays zh). */
   category_i18n?: ProjectCategory['i18n']
   created_by: string | null
+  /** Creator's display name from the server's Redis cache; null → show created_by. */
+  created_by_name?: string | null
   visibility: 'public' | 'private'
   is_owner: boolean
   can_manage: boolean

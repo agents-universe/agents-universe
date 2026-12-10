@@ -25,7 +25,8 @@ class ChannelBinding(Base):
 
     channel_binding_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_uuid)
     channel_app_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("channel_apps.channel_app_id"), nullable=False, index=True
+        String(36), ForeignKey("channel_apps.channel_app_id", ondelete="CASCADE"),
+        nullable=False, index=True,
     )
     # Denormalized owner (= channel_apps.user_id) so headless turns can
     # resolve credentials/identity without joining the app row.

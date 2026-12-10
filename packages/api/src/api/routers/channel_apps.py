@@ -306,6 +306,10 @@ async def delete_channel_app(
     ).scalars().all()
     for binding in bindings:
         await db.delete(binding)
+    # Flush before deleting the app: without a mapper relationship SQLAlchemy
+    # may order the app DELETE first (FK violation where enforced; on PG the
+    # cascade would already have removed the bindings → 0-row SAWarning).
+    await db.flush()
     await db.delete(row)
     await db.commit()
     return {"deleted": channel_app_id}

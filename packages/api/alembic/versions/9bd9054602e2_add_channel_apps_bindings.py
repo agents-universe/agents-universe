@@ -59,6 +59,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["channel_app_id"], ["channel_apps.channel_app_id"],
             name="fk_channel_bindings_channel_app_id",
+            ondelete="CASCADE",
         ),
         sa.UniqueConstraint("channel_app_id", "external_group_id", name="uq_channel_binding_group"),
     )

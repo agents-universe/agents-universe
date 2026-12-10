@@ -4665,12 +4665,12 @@ textarea:focus-visible {
   fill: currentColor; /* 实心星星,点亮更醒目 */
 }
 
-/* 项目设置入口:与删除按钮同构,悬停显示 */
+/* 项目设置入口:与删除按钮同构,常显(仅悬停按钮本身时高亮) */
 .picker-settings-btn {
   background: none;
   border: none;
   cursor: pointer;
-  color: transparent;
+  color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4679,9 +4679,6 @@ textarea:focus-visible {
   border-radius: 4px;
   flex-shrink: 0;
   transition: color 0.15s, background 0.15s;
-}
-.picker-item:hover .picker-settings-btn {
-  color: var(--text-muted);
 }
 .picker-settings-btn:hover {
   color: var(--accent) !important;
@@ -4692,7 +4689,7 @@ textarea:focus-visible {
   background: none;
   border: none;
   cursor: pointer;
-  color: transparent;
+  color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4701,9 +4698,6 @@ textarea:focus-visible {
   border-radius: 4px;
   flex-shrink: 0;
   transition: color 0.15s, background 0.15s;
-}
-.picker-item:hover .picker-delete-btn {
-  color: var(--text-muted);
 }
 .picker-delete-btn:hover {
   color: var(--color-error) !important;

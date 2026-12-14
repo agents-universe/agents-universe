@@ -69,6 +69,9 @@ Thumbs.db
 # IDE
 .idea/
 .vscode/
+# AI coding assistant state (session memory, IDE-generated agent guidance)
+.workbuddy/
+/AGENTS.md
 
 # Alembic compiled
 packages/api/alembic/__pycache__/

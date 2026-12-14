@@ -46,56 +46,63 @@ const starterPrompts = computed(() => {
 </script>
 
 <style scoped>
+/* Fresh-conversation landing block. Centered to match the "start chat" CTA
+   rendered right below it (ChatPage .chat-empty); the description is capped so
+   long agent intros stay readable instead of spanning the whole panel. */
 .agent-capabilities-card {
-  max-width: min(460px, 100%);
+  max-width: min(560px, 100%);
   width: 100%;
-  text-align: left;
+  text-align: center;
 }
 
 .agent-capabilities-label {
-  font-size: 14px;
+  font-size: var(--text-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
 .agent-capabilities-desc {
-  font-size: 12.5px;
+  max-width: 520px;
+  margin: 8px auto 0;
+  font-size: var(--text-base);
   color: var(--text-secondary);
-  line-height: 1.6;
-  margin-top: 4px;
+  line-height: 1.65;
 }
 
 .agent-capabilities-prompts {
-  margin-top: 12px;
+  margin-top: 18px;
 }
 
 .agent-capabilities-prompts-label {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .agent-capabilities-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
 }
 
 .agent-capabilities-chip {
   border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  padding: 4px 10px;
-  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  padding: 6px 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s, color 0.15s;
+  transition: border-color var(--dur-base), background var(--dur-base), color var(--dur-base);
 }
 
 .agent-capabilities-chip:hover {
   border-color: var(--accent);
+  background: var(--accent-dim);
   color: var(--text-primary);
 }
 </style>

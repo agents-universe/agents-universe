@@ -515,7 +515,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   flex-shrink: 0;
   letter-spacing: 0.02em;
@@ -2222,7 +2222,7 @@
 .user-info-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -2232,7 +2232,7 @@
   border-radius: 50%;
   background: var(--accent);
   color: #fff;
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -2252,33 +2252,26 @@
   text-overflow: ellipsis;
 }
 
+/* Borderless 24px icon buttons: four bordered boxes in a 224px sidebar left
+   the display name ~24px ("SY…"). Same treatment as the header toggles. */
+.settings-btn,
 .logout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   background: transparent;
-  border: 1px solid var(--border-strong);
+  border: none;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-xs);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+  transition: background var(--dur-fast), color var(--dur-fast);
 }
-.logout-btn:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-tertiary); }
-.logout-btn:active { background: var(--bg-elevated); }
-
-.settings-btn {
-  background: transparent;
-  border: 1px solid var(--border-strong);
-  color: var(--text-muted);
-  padding: 2px 7px;
-  border-radius: var(--radius-xs);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
-}
-.settings-btn:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-tertiary); }
-.settings-btn:active { background: var(--bg-elevated); }
+.settings-btn:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+.logout-btn:hover { color: var(--color-error); background: var(--bg-tertiary); }
+.settings-btn:active, .logout-btn:active { background: var(--bg-elevated); }
 
 .active-users-hint {
   display: block;
@@ -3511,8 +3504,12 @@
 }
 
 .context-meter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   font-weight: 500;
-  font-size: 10px;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -3522,6 +3519,7 @@
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .context-meter-track {
@@ -3574,10 +3572,18 @@
 
 .context-meter-breakdown {
   display: flex;
-  gap: 12px;
-  font-size: 10px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
-  margin-top: 5px;
+  margin-top: 6px;
+}
+
+.context-meter-breakdown > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 /* Knowledge panel sections */

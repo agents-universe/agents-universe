@@ -53,7 +53,7 @@
   --radius-full: 999px;
 
   /* Type scale */
-  --text-2xs: 10px;
+  --text-2xs: 11px;
   --text-xs:  11px;
   --text-sm:  12px;
   --text-base: 13px;
@@ -94,6 +94,16 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+/* Tailwind preflight forces every <svg> to display:block, so an icon followed by
+   a text node inside a plain inline parent (span / button / a / label) drops
+   onto its own line and the parent grows a second line (context-meter label,
+   .btn-sm icons). Flex/grid parents blockify their children regardless, so this
+   only restores normal inline flow for the non-flex parents. */
+:is(span, button, a, label, summary):not(:is(.flex, .inline-flex, .grid, [class*='flex'])) > svg {
+  display: inline-block;
+  vertical-align: middle;
 }
 
 html, body, #root {

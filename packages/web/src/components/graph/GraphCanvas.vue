@@ -89,16 +89,17 @@ function stylesheet(): cytoscape.StylesheetJsonBlock[] {
       selector: 'node',
       style: {
         label: 'data(name)',
-        'font-size': 9,
+        'font-size': 11,
         color: '#e5e7eb',
         'text-valign': 'bottom',
-        'text-margin-y': 3,
+        'text-margin-y': 4,
         'text-outline-width': 0,
         width: 18,
         height: 18,
         'background-color': '#1f2937',
-        'text-wrap': 'ellipsis',
-        'text-max-width': '120px',
+        'text-wrap': 'wrap',
+        'text-max-width': '150px',
+        'line-height': 1.25,
       },
     },
     {
@@ -161,7 +162,7 @@ function stylesheet(): cytoscape.StylesheetJsonBlock[] {
         'background-color': '#374151',
         'border-width': 1,
         'border-color': '#6b7280',
-        'font-size': 8,
+        'font-size': 10,
       },
     },
     {
@@ -240,10 +241,12 @@ function edgeKey(src: string, dst: string, type: string): string {
   return `${src}|${dst}|${type}`
 }
 
-/** Deterministic grid position from payload order (pure function of the list). */
+/** Deterministic grid position from payload order (pure function of the list).
+ *  Spacing is wider than a 150px label so unconnected nodes (which fcose leaves
+ *  on this grid) never print their names on top of each other. */
 function gridPosition(index: number, count: number): { x: number; y: number } {
   const cols = Math.max(1, Math.ceil(Math.sqrt(count)))
-  return { x: (index % cols) * 80, y: Math.floor(index / cols) * 80 }
+  return { x: (index % cols) * 180, y: Math.floor(index / cols) * 96 }
 }
 
 type FixedNode = { nodeId: string; position: { x: number; y: number } }
@@ -260,6 +263,10 @@ function runLayout(opts?: { fixed?: FixedNode[]; fit?: boolean }): void {
     fit,
     randomize: false,
     quality: 'default',
+    // Unconnected nodes are one-node components, which fcose tiles by node
+    // box alone — 30px apart, with 150px-wide labels printed on top of each
+    // other. Counting the label in the node box gives the packer real extents.
+    nodeDimensionsIncludeLabels: true,
   }
   if (opts?.fixed && opts.fixed.length > 0) options.fixedNodeConstraint = opts.fixed
   cy.layout(options as unknown as cytoscape.LayoutOptions).run()

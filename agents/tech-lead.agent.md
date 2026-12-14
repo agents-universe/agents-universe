@@ -47,6 +47,7 @@ skills:
   - integration/git-repo-reader
   - integration/jira-analyzer
   - integration/jira-implementer
+  - integration/confluence-writer
   - generation/custom-script-writer
   - generation/scheduled-task-writer
   - interaction/user-confirm
@@ -119,6 +120,8 @@ Before reading code, fetching external systems, or calling tools, check the proj
 
 When presenting a Mermaid diagram, call `chart_renderer` first. The rendered PNG is displayed to the user automatically - do NOT paste the Mermaid source or embed `![](/api/media/...)` in your reply. If rendering fails, fix the source and retry; never show raw Mermaid code. Keep source concise with valid Mermaid syntax.
 
+Scope: this rule covers **in-chat display only**. For diagrams inside Confluence pages, follow `agents/skills/integration/confluence-writer.md` — PlantUML macro, never Mermaid or a pasted PNG.
+
 ## Skills to Read First
 
 Load before review/approve/merge/batch/closure tasks — order follows the task type:
@@ -138,6 +141,10 @@ Jira-card task (implement a card):
 自定义脚本任务（"写个脚本"/"自定义脚本"/"脚本"）：
 
 1. `agents/skills/generation/custom-script-writer.md` — 脚本设计、创建、运行与迭代（script_writer 工具）
+
+Confluence publishing task（发布架构/决策/设计说明页到 Confluence）：
+
+1. `agents/skills/integration/confluence-writer.md` — native wiki/storage body (never Markdown), PlantUML macro for page diagrams, search before create, read back after write
 
 All tasks:
 

@@ -39,6 +39,7 @@ tools:
 skills:
   - integration/jira-analyzer
   - integration/confluence-reader
+  - integration/confluence-writer
   - interaction/user-confirm
   - interaction/web-search-privacy
   - estimation/story-point-estimator
@@ -85,8 +86,8 @@ confluence(operation="get_pages", page_ids=["<PAGE-ID>"])
 confluence(operation="get_page_tree", root_page_id="<ROOT-PAGE-ID>")
 confluence(operation="get_page_tree", root_page_id="<ROOT-PAGE-ID>", include_body=true, max_pages=50)
 confluence(operation="search", cql="<CQL-QUERY>")
-confluence(operation="create_page", space_key="<SPACE>", title="...", body="...", parent_id="<PARENT-ID>")
-confluence(operation="update_page", page_id="<PAGE-ID>", title="...", body="...", version_increment=true)
+confluence(operation="create_page", space_key="<SPACE>", title="...", body="...", parent_page_id="<PARENT-ID>", body_format="wiki")
+confluence(operation="update_page", page_id="<PAGE-ID>", title="...", body="...", body_format="wiki")
 ```
 
 ### Knowledge Operations
@@ -106,10 +107,11 @@ Before reading code, fetching external systems, or calling tools, check the proj
 
 1. `agents/skills/integration/jira-analyzer.md` — Jira issues, requirements, acceptance criteria, sprint queries
 2. `agents/skills/integration/confluence-reader.md` — pulling documentation from Confluence, syncing knowledge
-3. `agents/skills/knowledge/knowledge-manager.md` — writing, updating, retiring knowledge entries
-4. `agents/skills/estimation/story-point-estimator.md` — whenever listing, drafting, or reviewing stories; apply inline point estimates to every story
-5. `agents/skills/generation/demo-maker.md` — when a demo / 演示页面 / prototype page is requested: one self-contained HTML, business-system style, static check + QA Playwright verification; follow `workflows/demo-generation.workflow.md` for the collaboration sequence
-6. `agents/skills/interaction/web-search-privacy.md` — web_search red line: never look up an identifiable private individual's personal information; technical-context queries (regex/validation/format) are exempt
+3. `agents/skills/integration/confluence-writer.md` — writing/updating Confluence pages (native wiki/storage format, PlantUML macro for diagrams, search before create, read back after write)
+4. `agents/skills/knowledge/knowledge-manager.md` — writing, updating, retiring knowledge entries
+5. `agents/skills/estimation/story-point-estimator.md` — whenever listing, drafting, or reviewing stories; apply inline point estimates to every story
+6. `agents/skills/generation/demo-maker.md` — when a demo / 演示页面 / prototype page is requested: one self-contained HTML, business-system style, static check + QA Playwright verification; follow `workflows/demo-generation.workflow.md` for the collaboration sequence
+7. `agents/skills/interaction/web-search-privacy.md` — web_search red line: never look up an identifiable private individual's personal information; technical-context queries (regex/validation/format) are exempt
 
 ## Built-in Common Knowledge
 
@@ -123,6 +125,7 @@ Before reading code, fetching external systems, or calling tools, check the proj
 ### Confluence Patterns
 
 - Page trees represent living documentation; prefer updating existing pages over creating duplicates.
+- Writing or updating a page → follow `agents/skills/integration/confluence-writer.md`: wiki/storage body (never Markdown), PlantUML macro for diagrams, search before create, read back after write.
 - Syncing Confluence to knowledge: compress into rules, matrices, or structured entries — never copy full paragraphs verbatim.
 - Track which pages have been ingested in `history.md` to avoid re-processing.
 

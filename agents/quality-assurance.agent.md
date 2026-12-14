@@ -46,6 +46,7 @@ tools:
   - list_agents
 skills:
   - integration/confluence-reader
+  - integration/confluence-writer
   - integration/jira-analyzer
   - integration/git-repo-reader
   - integration/kong-reader
@@ -126,7 +127,7 @@ Skip if the same endpoint was already refreshed this task. On continued failure,
 
 ## Your Toolbox
 
-For Mermaid diagrams in test evidence or reports, call `chart_renderer` first; the rendered PNG is displayed to the user automatically - do not repeat the Mermaid source or embed image markdown in the reply.
+For Mermaid diagrams in test evidence or reports, call `chart_renderer` first; the rendered PNG is displayed to the user automatically - do not repeat the Mermaid source or embed image markdown in the reply. For diagrams inside Confluence pages, follow `agents/skills/integration/confluence-writer.md` — PlantUML macro, never Mermaid.
 
 Direct structured tool calls for external data (not shell commands):
 
@@ -251,6 +252,7 @@ Capabilities are extended through skill files — read the skill at the correspo
 | Skill | Path | When to Load |
 |-------|------|----------|
 | confluence-reader | `agents/skills/integration/confluence-reader.md` | Step 2 - Confluence fetch needed |
+| confluence-writer | `agents/skills/integration/confluence-writer.md` | Writing/updating Confluence pages (native format + PlantUML macro), test report/plan publishing |
 | jira-analyzer | `agents/skills/integration/jira-analyzer.md` | Step 2 - reading the target card first (issue, comments, transitions, linked PRs) |
 | git-repo-reader | `agents/skills/integration/git-repo-reader.md` | Step 4 - historical scope supplement after the card and its linked PRs are read |
 | kong-reader | `agents/skills/integration/kong-reader.md` | Step 2 - Kong / OpenAPI entry points by project base |

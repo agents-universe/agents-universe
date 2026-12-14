@@ -79,6 +79,14 @@ async function mountOnIntegrationsTab() {
   return wrapper
 }
 
+/** Picks a connector tile in the "add integration" form (replaces the old <select>). */
+async function pickIntegration(wrapper: Awaited<ReturnType<typeof mountOnIntegrationsTab>>, label: string) {
+  const tile = wrapper.findAll('.integration-option').find((b) => b.text().includes(label))
+  expect(tile, `integration tile "${label}"`).toBeDefined()
+  await tile!.trigger('click')
+  await nextTick()
+}
+
 describe('TokenConfigModal integration scope detection', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -102,7 +110,7 @@ describe('TokenConfigModal integration scope detection', () => {
 
     // The "add integration" picker must not offer Jira a second time.
     await wrapper.find('.token-add-section .add-model-btn').trigger('click')
-    const offered = wrapper.findAll('.token-add-form option').map((o) => o.text())
+    const offered = wrapper.findAll('.integration-option-name').map((o) => o.text())
     expect(offered).not.toContain('Jira')
     expect(offered).toContain('GitHub / Git')
   })
@@ -150,8 +158,7 @@ describe('TokenConfigModal integration scope detection', () => {
     const wrapper = await mountOnIntegrationsTab()
 
     await wrapper.find('.token-add-section .add-model-btn').trigger('click')
-    const select = wrapper.find('.token-add-form select')
-    await select.setValue('jira')
+    await pickIntegration(wrapper, 'Jira')
     const extra = wrapper.find('.token-add-form .token-url-input')
     await extra.setValue('someone@example.com')
     // Cancel is the third action (add / test / cancel).
@@ -160,7 +167,7 @@ describe('TokenConfigModal integration scope detection', () => {
 
     // Re-open and pick the same service: the old email must not pre-fill.
     await wrapper.find('.token-add-section .add-model-btn').trigger('click')
-    await wrapper.find('.token-add-form select').setValue('jira')
+    await pickIntegration(wrapper, 'Jira')
     expect(
       (wrapper.find('.token-add-form .token-url-input').element as HTMLInputElement).value,
     ).toBe('')
@@ -174,7 +181,7 @@ describe('TokenConfigModal integration scope detection', () => {
     expect(rows).not.toContain('Jira')
 
     await wrapper.find('.token-add-section .add-model-btn').trigger('click')
-    const offered = wrapper.findAll('.token-add-form option').map((o) => o.text())
+    const offered = wrapper.findAll('.integration-option-name').map((o) => o.text())
     expect(offered).toContain('Jira')
   })
 
@@ -298,6 +305,27 @@ describe('TokenConfigModal — context-overflow targeting', () => {
     ])
     // happy-dom has no layout engine — the call must exist to be asserted.
     Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it('model rows start collapsed; cancel discards edits and closes the row', async () => {
+    const wrapper = mount(TokenConfigModal, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+    const row = () => wrapper.find('#cfg-row-a')
+    expect(row().find('.token-edit-block').exists()).toBe(false)
+
+    await row().find('.token-service-header').trigger('click')
+    await row().find('.token-edit-block input').setValue('gpt-5-typed')
+    // Cancel is the second form action (save / cancel).
+    await row().findAll('.token-edit-block .token-row-actions button')[1].trigger('click')
+    expect(row().find('.token-edit-block').exists()).toBe(false)
+
+    // Re-open: the abandoned edit is gone, the stored id is back.
+    await row().find('.token-service-header').trigger('click')
+    expect((row().find('.token-edit-block input').element as HTMLInputElement).value).toBe('gpt-5')
+    // The other row was never touched.
+    expect(wrapper.find('#cfg-row-b .token-edit-block').exists()).toBe(false)
   })
 
   it('scrolls to and focuses the targeted row\'s context-window input', async () => {

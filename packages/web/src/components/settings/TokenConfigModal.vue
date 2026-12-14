@@ -7,14 +7,15 @@
             <span class="modal-header-icon">
               <KeyRound :size="18" />
             </span>
-            <h2 class="modal-title">{{ t('tokenConfig.title') }}</h2>
+            <div class="modal-heading">
+              <h2 class="modal-title">{{ t('tokenConfig.title') }}</h2>
+              <p class="modal-subtitle">{{ t('tokenConfig.hint') }}</p>
+            </div>
           </div>
           <button class="modal-close" @click="emit('close')" :title="t('common.close')">
             <X :size="16" />
           </button>
         </div>
-
-        <p class="modal-hint">{{ t('tokenConfig.hint') }}</p>
 
         <div class="token-tabs">
           <button
@@ -24,7 +25,7 @@
             :class="{ active: activeTab === tab.id }"
             :data-tour-target="`token-tab-${tab.id}`"
             @click="activeTab = tab.id"
-          >{{ tab.label }}</button>
+          ><component :is="tab.icon" :size="14" /> {{ tab.label }}</button>
         </div>
 
         <!-- LLM Models -->
@@ -48,20 +49,45 @@
             :key="cfg.config_id"
             :id="'cfg-' + cfg.config_id"
             class="token-service-row"
-            :class="{ 'token-service-row--highlight': cfg.config_id === highlightedConfigId }"
+            :class="{
+              'token-service-row--highlight': cfg.config_id === highlightedConfigId,
+              'is-expanded': isExpanded(cfg.config_id),
+            }"
           >
-            <div class="token-service-header">
+            <!-- Collapsed summary row: click (or the chevron) opens the edit form. -->
+            <div class="token-service-header is-toggle" @click="toggleConfig(cfg.config_id)">
               <component :is="providerIcon(cfg.provider)" :size="16" class="token-service-icon" />
               <div class="token-service-info">
                 <span class="token-service-label">{{ cfg.model_id }}</span>
-                <span class="token-service-sub">{{ providerLabel(cfg.provider) }}</span>
+                <span class="token-service-meta">
+                  <span class="token-service-sub">{{ providerLabel(cfg.provider) }}</span>
+                  <span v-if="cfg.key_hint" class="token-hint-badge">{{ cfg.key_hint }}</span>
+                  <span v-if="cfg.complexity_tier" class="token-hint-badge tier-badge" :class="'tier-' + cfg.complexity_tier">{{ tierLabel(cfg.complexity_tier) }}</span>
+                  <span v-if="cfg.context_window" class="token-hint-badge window-badge">{{ fmtWindow(cfg.context_window) }}</span>
+                </span>
               </div>
-              <span v-if="cfg.key_hint" class="token-hint-badge">{{ cfg.key_hint }}</span>
-              <span v-if="cfg.complexity_tier" class="token-hint-badge tier-badge" :class="'tier-' + cfg.complexity_tier">{{ tierLabel(cfg.complexity_tier) }}</span>
-              <span v-if="cfg.context_window" class="token-hint-badge">{{ fmtWindow(cfg.context_window) }}</span>
+              <span v-if="!isExpanded(cfg.config_id) && messages[cfg.config_id]" class="token-inline-msg" :class="messages[cfg.config_id].ok ? 'success' : 'error'">
+                {{ messages[cfg.config_id].ok ? '✓' : '✗' }} {{ messages[cfg.config_id].text }}
+              </span>
+              <div class="token-header-actions">
+                <button class="btn-sm secondary" @click.stop="testConfig(cfg.config_id)" :disabled="testing === cfg.config_id">
+                  {{ testing === cfg.config_id ? t('common.testing') : t('common.test') }}
+                </button>
+                <button class="btn-sm danger" @click.stop="deleteConfig(cfg.config_id)" :disabled="saving === cfg.config_id">
+                  {{ t('common.delete') }}
+                </button>
+                <button
+                  class="token-expand-btn"
+                  :aria-expanded="isExpanded(cfg.config_id)"
+                  :title="isExpanded(cfg.config_id) ? t('common.cancel') : t('common.edit')"
+                  @click.stop="toggleConfig(cfg.config_id)"
+                >
+                  <ChevronDown :size="16" :class="{ 'is-open': isExpanded(cfg.config_id) }" />
+                </button>
+              </div>
             </div>
 
-            <div v-if="editForms[cfg.config_id]" class="token-edit-block">
+            <div v-if="editForms[cfg.config_id] && isExpanded(cfg.config_id)" class="token-edit-block">
               <input
                 v-model="editForms[cfg.config_id].model_id"
                 class="input"
@@ -133,11 +159,8 @@
                 <button class="btn-sm" @click="saveConfig(cfg.config_id)" :disabled="saving === cfg.config_id">
                   {{ saving === cfg.config_id ? t('common.saving') : t('common.save') }}
                 </button>
-                <button class="btn-sm secondary" @click="testConfig(cfg.config_id)" :disabled="testing === cfg.config_id">
-                  {{ testing === cfg.config_id ? t('common.testing') : t('common.test') }}
-                </button>
-                <button class="btn-sm danger" @click="deleteConfig(cfg.config_id)" :disabled="saving === cfg.config_id">
-                  {{ t('common.delete') }}
+                <button class="btn-sm secondary" @click="cancelEditConfig(cfg.config_id)">
+                  {{ t('common.cancel') }}
                 </button>
                 <span v-if="messages[cfg.config_id]" class="token-inline-msg" :class="messages[cfg.config_id].ok ? 'success' : 'error'">
                   {{ messages[cfg.config_id].ok ? '✓' : '✗' }} {{ messages[cfg.config_id].text }}
@@ -241,11 +264,13 @@
               <component :is="svc.icon" :size="16" class="token-service-icon" />
               <div class="token-service-info">
                 <span class="token-service-label">{{ svc.label }}</span>
-                <span class="token-service-sub">{{ svc.description }}</span>
+                <span class="token-service-meta">
+                  <span class="token-service-sub">{{ svc.description }}</span>
+                  <span v-if="savedKeys[svc.key] || projectSecretByKey[svc.key]?.key_hint" class="token-hint-badge">{{ savedKeys[svc.key] || projectSecretByKey[svc.key]?.key_hint }}</span>
+                  <span v-if="integrationScopes[svc.key] === 'user' || integrationScopes[svc.key] === 'both'" class="scope-badge user-scope">{{ t('tokenConfig.userScopeBadge') }}</span>
+                  <span v-if="integrationScopes[svc.key] === 'project' || integrationScopes[svc.key] === 'both'" class="scope-badge project-scope">{{ t('tokenConfig.projectScopeBadge') }}</span>
+                </span>
               </div>
-              <span v-if="savedKeys[svc.key] || projectSecretByKey[svc.key]?.key_hint" class="token-hint-badge">{{ savedKeys[svc.key] || projectSecretByKey[svc.key]?.key_hint }}</span>
-              <span v-if="integrationScopes[svc.key] === 'user' || integrationScopes[svc.key] === 'both'" class="scope-badge user-scope">{{ t('tokenConfig.userScopeBadge') }}</span>
-              <span v-if="integrationScopes[svc.key] === 'project' || integrationScopes[svc.key] === 'both'" class="scope-badge project-scope">{{ t('tokenConfig.projectScopeBadge') }}</span>
             </div>
 
             <div class="token-edit-block">
@@ -297,15 +322,26 @@
 
           <!-- Add integration section -->
           <div class="token-add-section">
-            <div v-if="showAddIntegrationForm" class="token-add-form">
-              <select v-model="newIntegrationKey" class="input">
-                <option value="" disabled>{{ t('tokenConfig.chooseIntegration') }}</option>
-                <option
+            <div v-if="showAddIntegrationForm" class="token-add-form token-add-form--integrations">
+              <!-- Connector picker: one tile per not-yet-configured service. -->
+              <div class="integration-picker" role="radiogroup">
+                <button
                   v-for="svc in availableToAdd"
                   :key="svc.key"
-                  :value="svc.key"
-                >{{ svc.label }}</option>
-              </select>
+                  type="button"
+                  class="integration-option"
+                  :class="{ selected: newIntegrationKey === svc.key }"
+                  role="radio"
+                  :aria-checked="newIntegrationKey === svc.key"
+                  @click="newIntegrationKey = svc.key"
+                >
+                  <span class="integration-option-icon"><component :is="svc.icon" :size="18" /></span>
+                  <span class="integration-option-text">
+                    <span class="integration-option-name">{{ svc.label }}</span>
+                    <span class="integration-option-desc">{{ svc.description }}</span>
+                  </span>
+                </button>
+              </div>
               <input
                 v-if="newIntegrationKey"
                 v-model="formValues[newIntegrationKey + ':base_url']"
@@ -724,7 +760,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { KeyRound, X, Cpu, Zap, Cloud, GitBranch, BookOpen, Globe, Sparkles, Mail, MessageSquare, Users } from 'lucide-vue-next'
+import { KeyRound, X, Cpu, Zap, Cloud, GitBranch, BookOpen, Globe, Sparkles, Mail, MessageSquare, Users, ChevronDown } from 'lucide-vue-next'
 import { apiFetch, ApiError } from '@/api/client'
 import { modelConfigsApi } from '@/api/modelConfigs'
 import { createProjectSecret, deleteProjectSecret, listProjectSecrets, updateProjectSecret } from '@/api/projectSecrets'
@@ -747,8 +783,8 @@ const projectStore = useProjectStore()
 
 const activeTab = ref<'llm' | 'integrations'>('llm')
 const tabs = [
-  { id: 'llm' as const, label: t('tokenConfig.tabLlm') },
-  { id: 'integrations' as const, label: t('tokenConfig.tabIntegrations') },
+  { id: 'llm' as const, label: t('tokenConfig.tabLlm'), icon: Cpu },
+  { id: 'integrations' as const, label: t('tokenConfig.tabIntegrations'), icon: Globe },
 ]
 
 // ── LLM Model Configs ──────────────────────────────────────────────
@@ -790,6 +826,30 @@ function initEditForms() {
 
 watch(userConfigs, initEditForms, { immediate: true })
 
+// ── Row expansion ───────────────────────────────────────────────────
+// Model rows render as a summary (name / provider / badges) and open their
+// edit form on demand — with every form permanently open, four models were a
+// wall of thirty unlabeled inputs.
+const expandedConfigs = reactive(new Set<string>())
+
+function isExpanded(configId: string): boolean {
+  return expandedConfigs.has(configId)
+}
+
+function toggleConfig(configId: string): void {
+  if (expandedConfigs.has(configId)) expandedConfigs.delete(configId)
+  else expandedConfigs.add(configId)
+}
+
+/** Discard unsaved edits and close the row (the Cancel action). */
+function cancelEditConfig(configId: string): void {
+  delete editForms[configId]
+  delete inferredFor[configId]
+  delete messages[configId]
+  initEditForms()
+  expandedConfigs.delete(configId)
+}
+
 // ── Context-overflow targeting (context_exceeded bubble → ?config=<id>) ──
 
 const highlightedConfigId = ref<string | null>(null)
@@ -797,6 +857,8 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
 function scrollToContextField(configId: string | null) {
   if (!configId) return
+  // The targeted row's form must be open before its input can be focused.
+  expandedConfigs.add(configId)
   // The row only exists once its edit block is rendered — initEditForms runs
   // synchronously in the userConfigs watcher, so wait a tick for the DOM.
   void nextTick(() => {
@@ -906,6 +968,8 @@ async function saveConfig(configId: string) {
     await agentStore.updateModelConfig(configId, body)
     form.api_key = ''
     messages[configId] = { ok: true, text: t('common.saved') }
+    // Back to the summary row; the header keeps showing the result.
+    expandedConfigs.delete(configId)
   } catch (e) {
     messages[configId] = { ok: false, text: e instanceof Error ? e.message : t('common.saveFailed') }
   } finally {
@@ -2158,10 +2222,315 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <style scoped>
-.system-default-row {
-  opacity: 0.8;
-  border-left: 3px solid var(--accent);
+/* ── Frame ──────────────────────────────────────────────────────────────
+   Wider dialog, heading + one-line subtitle, icon tabs. Body rules below
+   override the shared .token-* rules in layout.css (scoped wins on ties). */
+.token-config-modal {
+  width: min(760px, 95vw);
+  padding: 24px 28px;
 }
+.token-config-modal .modal-header {
+  margin-bottom: 18px;
+}
+.modal-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.modal-title {
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
+}
+.modal-subtitle {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--text-secondary);
+}
+.modal-header-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, rgba(107, 159, 255, 0.22), rgba(139, 92, 246, 0.22));
+  border: 1px solid rgba(107, 159, 255, 0.28);
+}
+
+.token-tabs {
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.token-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-md);
+  padding: 8px 14px;
+}
+.token-tab.active svg {
+  color: var(--accent);
+}
+
+/* ── Rows ──────────────────────────────────────────────────────────────── */
+.token-section-hint {
+  margin: 0 2px 2px;
+}
+.token-service-row {
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+}
+.token-service-row:hover {
+  transform: none;
+}
+.token-service-header {
+  gap: 12px;
+}
+.token-service-header.is-toggle {
+  cursor: pointer;
+  user-select: none;
+}
+/* Icon tile: the 16px lucide svg gets content-box padding, so no wrapper element is needed. */
+.token-service-header .token-service-icon {
+  box-sizing: content-box;
+  padding: 9px;
+  background: var(--accent-dim);
+  border: 1px solid rgba(107, 159, 255, 0.2);
+  border-radius: var(--radius-lg);
+}
+.token-service-info {
+  min-width: 0;
+}
+.token-service-label {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Provider / description and the status pills share one meta line under the name. */
+.token-service-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.token-service-sub {
+  margin-top: 0;
+}
+.token-hint-badge,
+.scope-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  line-height: 1;
+}
+.tier-badge,
+.window-badge {
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+.window-badge {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border-strong);
+}
+.system-default-row {
+  opacity: 1;
+  background: rgba(107, 159, 255, 0.06);
+}
+.system-badge {
+  border-radius: var(--radius-full);
+}
+
+/* Header actions: test / delete / expand live on the summary row so a row can
+   be tested or removed without opening its form. */
+.token-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.token-header-actions .btn-sm {
+  margin-right: 0;
+  padding: 4px 10px;
+}
+.token-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.token-header-actions .token-expand-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+.token-expand-btn svg {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.token-expand-btn svg.is-open {
+  transform: rotate(180deg);
+}
+.token-service-row .token-edit-block {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.token-service-row .token-inline-msg {
+  flex-shrink: 0;
+}
+
+/* ── Form controls ─────────────────────────────────────────────────────── */
+.token-config-modal .input {
+  height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.28);
+}
+.token-config-modal .input:focus {
+  background: var(--bg-tertiary);
+}
+.token-service-row .token-url-input {
+  font-size: 12px;
+}
+.token-service-row .token-url-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.token-service-row .token-row-actions {
+  margin-top: 4px;
+}
+
+/* ── Add model / add integration ───────────────────────────────────────── */
+.token-add-section {
+  padding: 4px 0 0;
+  border-top: none;
+}
+/* Ghost "add" bar: full width but quiet, so the primary gradient stays on Save. */
+.add-model-btn {
+  width: 100%;
+  justify-content: center;
+  height: 42px;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 500;
+  box-shadow: none;
+}
+.add-model-btn:hover {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+/* Add forms: provider + model id (the two required choices) sit side by side;
+   everything else spans the full width. */
+.token-add-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.token-add-form > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.token-add-form--integrations > .input,
+.token-add-form--integrations > .token-url-row {
+  grid-column: 1 / -1;
+}
+.integration-picker {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.integration-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color var(--dur-base), background var(--dur-base);
+}
+.integration-option:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+.integration-option.selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  box-shadow: var(--focus-ring);
+}
+.integration-option-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--accent);
+  transition: background var(--dur-base), color var(--dur-base);
+}
+.integration-option.selected .integration-option-icon {
+  background: var(--accent);
+  color: #fff;
+}
+.integration-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.integration-option-name {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.integration-option-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Empty state / sub-heading ─────────────────────────────────────────── */
+.token-empty-state {
+  padding: 28px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+.token-section-title {
+  padding: 0 2px;
+  font-size: var(--text-sm);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 /* Transient flash after the context_exceeded button targets this row */
 .token-service-row--highlight {
   border-left: 3px solid var(--accent);
@@ -2174,23 +2543,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
-}
-.token-empty-state {
-  padding: 24px;
-  text-align: center;
-  color: var(--text-muted);
-}
-.token-add-section {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-}
-.token-add-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.add-model-btn {
-  width: 100%;
 }
 .btn-sm.danger {
   background: transparent;
@@ -2236,7 +2588,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   flex: 1;
 }
 .token-section-hint {
-  margin: 0 16px 8px;
+  margin: 0 2px 2px;
   font-size: 12px;
   color: var(--text-muted);
   line-height: 1.5;
@@ -2247,15 +2599,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   padding: 1px 4px;
   border-radius: 3px;
 }
-.scope-badge {
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  white-space: nowrap;
-}
 .scope-badge.user-scope {
   background: rgba(59, 130, 246, 0.15);
   color: #60a5fa;
+  white-space: nowrap;
 }
 .scope-badge.project-scope {
   background: rgba(16, 185, 129, 0.15);
@@ -2303,8 +2650,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 16px;
-  font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
 }

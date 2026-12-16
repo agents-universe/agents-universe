@@ -44,6 +44,7 @@ from api.routers.media import (
     _image_size_bytes,
     store_upload,
 )
+from api.services.a2a import a2a_urls
 from api.services.publish import (
     CollectingTransport,
     SSEStream,
@@ -200,6 +201,9 @@ async def list_publishes(
             "page_enabled": p.page_enabled,
             "api_enabled": p.api_enabled,
             "response_mode": p.response_mode,
+            # A2A discovery endpoints — the UI shows them without guessing
+            # the public host (app_base_url is server-side config).
+            "a2a": a2a_urls(str(p.publish_id)),
             "created_at": p.created_at.isoformat(),
             "updated_at": p.updated_at.isoformat() if p.updated_at else None,
         }
@@ -286,6 +290,7 @@ async def create_publish(
         "page_enabled": publish.page_enabled,
         "api_enabled": publish.api_enabled,
         "response_mode": publish.response_mode,
+        "a2a": a2a_urls(str(publish.publish_id)),
         # Same shape as GET/list — the UI prepends this row and renders its
         # date chip straight away, without a reload.
         "created_at": publish.created_at.isoformat(),
@@ -310,6 +315,7 @@ async def get_publish(
         "page_enabled": publish.page_enabled,
         "api_enabled": publish.api_enabled,
         "response_mode": publish.response_mode,
+        "a2a": a2a_urls(str(publish.publish_id)),
         "created_at": publish.created_at.isoformat(),
         "updated_at": publish.updated_at.isoformat() if publish.updated_at else None,
     }

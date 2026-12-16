@@ -16,6 +16,8 @@ export interface PublishItem {
   page_enabled: boolean
   api_enabled: boolean
   response_mode: PublishResponseMode
+  /** Absolute A2A discovery/endpoint URLs (server-built from app_base_url). */
+  a2a?: { card_url: string; endpoint_url: string }
   created_at: string
   updated_at: string | null
 }

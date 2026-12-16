@@ -114,6 +114,41 @@
                 {{ t('publishesPage.copyKey') }}
               </button>
             </div>
+
+            <!-- A2A integration (follows the API toggle) -->
+            <div v-if="p.a2a" class="publish-a2a" :class="{ off: !p.api_enabled }">
+              <button
+                class="publish-a2a-toggle"
+                type="button"
+                @click="a2aOpen[p.publish_id] = !a2aOpen[p.publish_id]"
+              >
+                <Network :size="12" />
+                <span>{{ t('publishesPage.a2aTitle') }}</span>
+                <ChevronDown
+                  :size="12"
+                  class="publish-a2a-chevron"
+                  :class="{ open: a2aOpen[p.publish_id] }"
+                />
+              </button>
+              <div v-if="a2aOpen[p.publish_id]" class="publish-a2a-body">
+                <div class="publish-a2a-row">
+                  <span class="publish-a2a-label">{{ t('publishesPage.a2aCard') }}</span>
+                  <code class="publish-a2a-url">{{ p.a2a.card_url }}</code>
+                  <button class="btn-sm" type="button" @click="copyA2a(p.a2a.card_url)">
+                    <Copy :size="12" />
+                  </button>
+                </div>
+                <div class="publish-a2a-row">
+                  <span class="publish-a2a-label">{{ t('publishesPage.a2aEndpoint') }}</span>
+                  <code class="publish-a2a-url">{{ p.a2a.endpoint_url }}</code>
+                  <button class="btn-sm" type="button" @click="copyA2a(p.a2a.endpoint_url)">
+                    <Copy :size="12" />
+                  </button>
+                </div>
+                <pre class="publish-a2a-example">{{ a2aExample(p) }}</pre>
+                <p class="publish-a2a-hint">{{ t('publishesPage.a2aHint') }}</p>
+              </div>
+            </div>
           </div>
 
           <div class="publish-card-actions">
@@ -241,7 +276,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
   Rocket, X, Plus, Bot, Cpu, Clock, KeyRound, Copy, Link,
-  ExternalLink, Trash2, Loader2, AlertTriangle,
+  ExternalLink, Trash2, Loader2, AlertTriangle, Network, ChevronDown,
 } from 'lucide-vue-next'
 import { publishApi } from '@/api/publish'
 import { agentsApi } from '@/api/agents'
@@ -267,6 +302,8 @@ const busy = ref(false)
 const publishes = ref<PublishItem[]>([])
 const keysByPublish = reactive<Record<string, PublishKeyItem[]>>({})
 const newKeyNames = reactive<Record<string, string>>({})
+// Per-publish expand state of the A2A integration block.
+const a2aOpen = reactive<Record<string, boolean>>({})
 // Raw key shown exactly once after creation, then copied.
 const pendingKeys = reactive<Record<string, string>>({})
 const freshKeys = reactive<Record<string, boolean>>({})
@@ -440,6 +477,43 @@ async function copyPageLink(p: PublishItem) {
     message.ok = false
     message.text = t('publishesPage.copyFailed')
   }
+}
+
+// ── A2A integration ───────────────────────────────────────────────────
+
+async function copyA2a(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    message.ok = true
+    message.text = t('publishesPage.a2aCopied')
+  } catch {
+    message.ok = false
+    message.text = t('publishesPage.copyFailed')
+  }
+}
+
+function a2aExample(p: PublishItem): string {
+  // Minimal blocking-send request in the v1 dialect; the API key is the
+  // publish key created in the block above (never embedded here).
+  const body = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'SendMessage',
+    params: {
+      message: {
+        role: 'ROLE_USER',
+        messageId: '1',
+        parts: [{ text: 'hello' }],
+      },
+    },
+  }
+  return [
+    `POST ${p.a2a?.endpoint_url ?? ''}`,
+    'Authorization: Bearer <publish API key>',
+    'Content-Type: application/json',
+    '',
+    JSON.stringify(body, null, 2),
+  ].join('\n')
 }
 
 // ── Toggles / delete ─────────────────────────────────────────────────
@@ -868,6 +942,93 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   flex: none;
+}
+
+/* ── A2A integration ────────────────────────────────────────────────── */
+.publish-a2a {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.05);
+  overflow: hidden;
+}
+
+.publish-a2a.off {
+  opacity: 0.55;
+}
+
+.publish-a2a-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 11px;
+  background: none;
+  border: none;
+  color: var(--text-1, inherit);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.publish-a2a-chevron {
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.publish-a2a-chevron.open {
+  transform: rotate(180deg);
+}
+
+.publish-a2a-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 11px 10px;
+}
+
+.publish-a2a-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.publish-a2a-label {
+  flex: none;
+  width: 92px;
+  font-size: 11px;
+  color: var(--text-2, #888);
+}
+
+.publish-a2a-url {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-family: var(--font-mono, 'SF Mono', 'Cascadia Code', monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publish-a2a-example {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 11px;
+  font-family: var(--font-mono, 'SF Mono', 'Cascadia Code', monospace);
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.publish-a2a-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-2, #888);
+  line-height: 1.5;
 }
 
 /* ── Card actions ───────────────────────────────────────────────────── */

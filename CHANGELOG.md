@@ -4,9 +4,31 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-26
+
 ### 新增
 
 - **QQ / 企业微信群助手渠道** - 新增群聊渠道集成：**Settings → 外部集成 → 群助手渠道** 两段式配置——「渠道应用」（`channel_apps`，QQ 开放平台机器人 AppID/Secret/Token/Ed25519 验签公钥 或 企微自建应用 Corpid/AgentId/CorpSecret/回调 Token/EncodingAESKey；多字段凭证合成一个 AES-256-GCM JSON blob 存 `encrypted_credentials`，接口只回 `key_hint`；测试连接换 token；一键复制能力型回调 URL）+「群绑定」（`channel_bindings`，`group_openid`/`chatid` → 项目 + 可选 agent slug + 持久化/@触发/启用三开关，`(app, group)` 唯一，改绑自动清粘性会话）。公开 webhook `/api/channels/hooks/{qq|wecom}/{path_secret}` 三重门禁（`CHANNELS_ENABLED` 总开关 → path_secret 能力 URL → 平台验签：QQ Ed25519(timestamp+nonce+body) 与 URL challenge、企微 SHA1+AES-256-CBC 解密且 receiveid 必须等于 corpid，全部 fail-closed，`services/channel_crypto.py` 往返单测）；**@我时触发 + 可查历史**：非 @ 消息只落库（`[显示名]` 前缀、`source='channel'` 会话**保留在侧边栏**供回看），@ 消息以 `run_turn(interactive=False)` headless 跑绑定智能体（复用 `claim_turn` 忙则 skip、`agent_turn_slot_guard` 槽位、`ChannelTransport` 捕 `stream_end.message_id`、`conversation_updated` 提示），webhook 秒回 200、LLM 后台 `create_task`（平台慢回调会重试）；回复经固定 base URL 的 `QQClient`（被动 msg_id 窗口）/`WeComClient`（`appchat/send`）推回群，异常全量脱敏。`load_conversation_history` 注入条件扩展到 `source='channel'` 轮次（群历史可超 200 条预载）。配套：新全局智能体 `group-assistant`（群助手，orchestrator 路由表补行）、知识模板 `integrations/channel-integrations`（categories.yaml 四分类注册）、实施指南 §14 recipe、CLAUDE.md 约定 16、`.env.example` 注释开关、web 渠道分区表单（密钥编辑留空=保留、i18n 中英）。测试：crypto 往返/验签真假、apps/bindings CRUD 无密钥回显、webhook fixture 六态（坏签名/未绑定/非@只落库/@ 触发出站/总开关 403/忙 skip）、pipeline 粘性建会话——平台 HTTP 全部桩接，无真实 QQ/企微调用
+
+- **已发布智能体的 A2A 协议面** - 已发布智能体除发布 SSE API 外同时说 Agent2Agent 协议：Agent Card 位于 `GET /api/p/{publish_id}/agent-card.json`（另有 `/.well-known/agent-card.json` 与 `/.well-known/agent.json` 别名；公开可读，但 `api_enabled=false` 或项目私有时 404，且不携带任何密钥材料），JSON-RPC 端点 `POST /api/p/{publish_id}/a2a`（发布 API key 鉴权，`Authorization: Bearer` / `X-API-Key`，与 `/stream` 同一 `_authorize_publish_key`）。**双方言**按请求方法名选择：v1.0（`SendMessage` / `SendStreamingMessage` / `GetTask` / `ListTasks` / `CancelTask`、`TASK_STATE_*` 枚举、`{statusUpdate:{}}` 包裹）与 0.3 遗留方言（`message/send` 等、`kind` 判别器、小写状态）——响应按调用方方言渲染。A2A **task** 映射 `conversation_runs` 行（`run_id`），**context** 映射发布会话（`contextId` = `conversation_id`）；运行完全复用发布运行时（`_publish_semaphore`、`claim_turn`、`ensure_abort_event`、发布者钉定模型下的 `run_turn(interactive=False)`）。由既有 `api_enabled` 门控、**无迁移**；拒绝带规范码：`SubscribeToTask` → `-32004`、推送通知方法 → `-32003`、未知 → `-32601`，鉴权失败保持 HTTP 401/403、协议失败为 HTTP 200 JSON-RPC error 信封。`services/a2a.py`（形状/转换器）+ `routers/a2a.py`（路由/分发），发布页展示 card/endpoint URL 与示例请求
+
+- **gpt-6 支持并迁移退役中的 gpt-4o 默认值** - gpt-4o / gpt-4o-mini 将于 2027-01-14 在 OpenAI API 停服，且 gpt-6 的工具调用在 Chat Completions 上不受支持：版本模式检测取代字面量 `"gpt-5"` 判断——gpt-5+ / o 系为推理模型（`max_completion_tokens`、不传 temperature），gpt-5.6+/gpt-6 的窗口对齐真实 922k 输入，Azure gpt-35-turbo 部署名经 5–9 主版本护栏排除；直连 api.openai.com 的 gpt-5.6+/gpt-6 带工具请求改走 **Responses API**（输入/工具转换、stream 事件 → `StreamChunk` 映射、usage/stop 归一），网关与 Azure 留在 Chat Completions 并按迁移指南强制 effort 规则（≥5.6 强制 `reasoning_effort=none`，5.4–5.5 丢弃已配置 effort）；默认模型迁至 **gpt-6-luna**（provider 构造器、压缩、情景记忆、token 连通性测试、`.env.example`、Settings 提示）；连通性测试对推理模型发 `max_completion_tokens`（共享 `is_reasoning_model_id`）；model tier 认识 `astra` 关键词；effort 校验与 Settings 下拉新增 `xhigh`（gpt-5.2+/gpt-6）、`minimal` 收紧到基础 gpt-5 id；openai 下限升至 2.53.0（`responses.create`）
+
+- **confluence-writer 技能** - 新技能：以 Confluence 原生格式发布页面——wiki/storage 正文（绝不发 Markdown）、页内图用 PlantUML macro、先搜后建、写后读回验证；接入 Product Owner / Tech Lead / Quality Assurance 三个智能体，并修正 PO 的 `create_page` 示例（`parent_id` → `parent_page_id`、显式 `body_format`）
+
+- **项目创建者显示名** - 项目序列化不再回显裸 user id：显示名存于 Redis HSET `user_display_names`（无 users 表），列表一次 HMGET、详情/PATCH 单次查找、创建路径直接复用 `current_user.display_name` 零查询；Redis 故障降级为裸 id——与用量仪表盘同一契约
+
+### 变更
+
+- **AI 模型与集成设置弹窗改版** - 模型行折叠为摘要（名称、提供商、key/tier/上下文窗徽章、测试/删除/展开），编辑表单按需展开、保存成功后自动折回、取消丢弃改动；上下文溢出直达（`?config=<id>`）先展开该行再聚焦输入框。「添加集成」下拉换成连接器磁贴选择器；弹窗加宽，标题+副标题、图标页签、图标磁贴、虚线幽灵添加按钮、双列表单。测试跟随磁贴选择器并覆盖折叠/取消
+
+- **内联图标、图谱标签与侧边栏底部样式修复** - Tailwind preflight 把所有 `<svg>` 设为 `display:block`，非 flex 父级里图标后的文本被顶到第二行——为 span/button/a/label 父级统一恢复行内流（原先只补了 `.btn-primary`）：ContextMeter 表盘图标不再裁切、表头回到一行；图谱页刷新按钮图标与文字同行；侧边栏底部改无边框 24px 图标按钮、显示名不再截断；AgentCapabilitiesCard 居中落块、标题放大、起手式改卡片风；GraphCanvas 标签 11px 可换行，fcose 计入标签尺寸使无连边节点不再以 30px 平铺重叠；`--text-2xs` 提到 11px。项目选择器的设置/删除按钮基础色改 `text-muted`（原先透明到 hover 才可见，读起来像缺失），仅直接 hover 保留 accent 高亮；基于权限的 `--hidden` 占位（对齐用）不变
+
+- **运行时 Node.js 升至 26.15.1 LTS**
+
+### 修复
+
+- **删除渠道应用时级联清掉群绑定** - PostgreSQL 强制 `channel_bindings` 外键；两个 mapper 之间没有关系时 SQLAlchemy 可能先排应用 DELETE，`DELETE /api/channel/apps/{id}` 抛 `ForeignKeyViolationError`（SQLite 不检查 FK——所以只有 PG CI job 挂）。在模型与迁移上声明 `ondelete=CASCADE`，并在应用删除前先 flush 绑定删除，使 ORM 顺序显式化
 
 ## [1.8.0] - 2026-12-01
 

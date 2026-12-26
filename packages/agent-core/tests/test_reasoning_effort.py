@@ -26,7 +26,7 @@ def test_omitted_effort_defaults_to_none_and_empty_kwargs():
 
 
 def test_reasoning_models_get_effort():
-    for model in ("gpt-5", "gpt-5-mini", "o4-mini", "o3"):
+    for model in ("gpt-5", "gpt-5-mini", "o4-mini", "o3", "gpt-6-luna", "gpt-6.3-astra"):
         p = OpenAIProvider(api_key="x", model=model, reasoning_effort="medium")
         assert p._reasoning_kwargs() == {"reasoning_effort": "medium"}, model
 
@@ -34,9 +34,43 @@ def test_reasoning_models_get_effort():
 def test_non_reasoning_models_never_get_effort():
     # Even with the effort set, non-reasoning and gateway-style names
     # routed through provider "openai" must send an empty kwargs dict.
-    for model in ("gpt-4o", "gpt-4.1", "glm-5.3", "qwen3-32b"):
+    # gpt-35-turbo is Azure's GPT-3.5 deployment name — the gpt-N version
+    # parse must not sweep it into the gpt-5+ reasoning family.
+    for model in ("gpt-4o", "gpt-4.1", "gpt-35-turbo", "glm-5.3", "qwen3-32b"):
         p = OpenAIProvider(api_key="x", model=model, reasoning_effort="high")
         assert p._reasoning_kwargs() == {}, model
+
+
+def test_tools_force_none_from_gpt_56():
+    """gpt-5.6+/gpt-6 reasoning is on by default: Chat Completions + tools
+    requires an explicit none (sent even with no user config); a user-set
+    effort would 400 and is overridden."""
+    for model in ("gpt-5.6-luna", "gpt-6-luna", "gpt-6.2-sol"):
+        p = OpenAIProvider(api_key="x", model=model)
+        assert p._reasoning_kwargs(has_tools=True) == {"reasoning_effort": "none"}, model
+        p2 = OpenAIProvider(api_key="x", model=model, reasoning_effort="high")
+        assert p2._reasoning_kwargs(has_tools=True) == {"reasoning_effort": "none"}, model
+        # No tools: user config flows through untouched.
+        assert p2._reasoning_kwargs() == {"reasoning_effort": "high"}, model
+
+
+def test_tools_drop_effort_on_gpt_54_to_55():
+    """gpt-5.4/5.5 accept tools only WITHOUT an explicit effort (any value
+    400s); the configured effort is dropped for the tools request."""
+    for model in ("gpt-5.4", "gpt-5.5"):
+        p = OpenAIProvider(api_key="x", model=model, reasoning_effort="high")
+        assert p._reasoning_kwargs(has_tools=True) == {}, model
+        # No tools: effort still flows.
+        assert p._reasoning_kwargs() == {"reasoning_effort": "high"}, model
+
+
+def test_tools_keep_effort_before_gpt_54():
+    # The Chat Completions tools+effort restriction starts at gpt-5.4 —
+    # older reasoning models keep sending the configured value.
+    p = OpenAIProvider(api_key="x", model="gpt-5", reasoning_effort="high")
+    assert p._reasoning_kwargs(has_tools=True) == {"reasoning_effort": "high"}
+    o = OpenAIProvider(api_key="x", model="o3", reasoning_effort="high")
+    assert o._reasoning_kwargs(has_tools=True) == {"reasoning_effort": "high"}
 
 
 def test_azure_stores_effort_as_explicit_param():

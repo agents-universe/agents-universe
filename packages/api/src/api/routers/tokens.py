@@ -273,17 +273,21 @@ async def test_token(
                 headers_oai = {"Authorization": f"Bearer {plain}", "content-type": "application/json"}
             else:
                 headers_oai = {"Authorization": f"Bearer {plain}", "content-type": "application/json"}
-            model_id = token.model_id or ("gpt-4o" if is_direct else "gpt-5")
+            model_id = token.model_id or ("gpt-6-luna" if is_direct else "gpt-5")
             # Gateways that already ship the version prefix (Ollama/LiteLLM
             # often store base_url as ".../v1") must not get a doubled
             # /v1/v1/chat/completions — same guard as model_configs._do_test.
             import re
+            from agent_core.providers.openai import is_reasoning_model_id
             url_base = base if re.search(r"/v\d+$", base) else f"{base}/v1"
+            # Reasoning models (gpt-5+/o-series) reject max_tokens with 400 —
+            # same rule as the provider's request branch.
+            tokens_key = "max_completion_tokens" if is_reasoning_model_id(model_id) else "max_tokens"
             async with httpx.AsyncClient(timeout=30.0, verify=cfg.llm_ssl_verify) as http:
                 resp = await http.post(
                     f"{url_base}/chat/completions",
                     headers=headers_oai,
-                    json={"model": model_id, "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]},
+                    json={"model": model_id, tokens_key: 10, "messages": [{"role": "user", "content": "hi"}]},
                 )
             if resp.status_code == 200:
                 data = resp.json()

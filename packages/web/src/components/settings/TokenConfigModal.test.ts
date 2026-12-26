@@ -681,3 +681,78 @@ describe('TokenConfigModal — MCP secret configuration', () => {
     expect(body.name).toBe('Renamed Server')
   })
 })
+
+describe('TokenConfigModal — reasoning effort option gating', () => {
+  function makeModelConfig(configId: string, modelId: string) {
+    return {
+      config_id: configId,
+      provider: 'openai',
+      model_id: modelId,
+      key_hint: null,
+      base_url: null,
+      url_mode: 'base_url' as const,
+      complexity_tier: null,
+      context_window: null,
+      default_context_window: 128_000,
+      thinking_enabled: null,
+      reasoning_effort: null,
+      is_system: false,
+    }
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    stubApi()
+    useProjectStore().currentProject = makeProject('p1')
+    agentsMock.getModelConfigs.mockResolvedValue([
+      makeModelConfig('row-a', 'gpt-6-luna'),
+      makeModelConfig('row-b', 'gpt-5'),
+      makeModelConfig('row-c', 'gpt-5.4'),
+    ])
+  })
+
+  /** Values of the reasoning-effort select inside a row's edit block. */
+  async function effortValues(wrapper: ReturnType<typeof mount>, configId: string) {
+    // Re-query after the click: opening the row re-renders and invalidates
+    // the pre-click wrapper (same pattern as the context-overflow tests).
+    const findRow = () => wrapper.find(`#cfg-${configId}`)
+    await findRow().find('.token-service-header').trigger('click')
+    await nextTick()
+    const selects = findRow().findAll('.token-edit-block select')
+    const effort = selects.find((s) =>
+      s.findAll('option').some((o) => (o.element as HTMLOptionElement).value === 'medium'),
+    )
+    expect(effort, `effort select in ${configId}`).toBeDefined()
+    return effort!.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+  }
+
+  it('offers minimal only on base gpt-5 ids and xhigh from gpt-5.2/gpt-6 on', async () => {
+    const wrapper = mount(TokenConfigModal, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+
+    // gpt-6-luna: xhigh yes, minimal no (gpt-6 dropped minimal).
+    const gpt6 = await effortValues(wrapper, 'row-a')
+    expect(gpt6).toContain('xhigh')
+    expect(gpt6).not.toContain('minimal')
+
+    // base gpt-5: minimal yes, xhigh no (xhigh starts at 5.2).
+    const gpt5 = await effortValues(wrapper, 'row-b')
+    expect(gpt5).toContain('minimal')
+    expect(gpt5).not.toContain('xhigh')
+
+    // gpt-5.4: minimal 400s from 5.1 on — hidden; xhigh available.
+    const gpt54 = await effortValues(wrapper, 'row-c')
+    expect(gpt54).not.toContain('minimal')
+    expect(gpt54).toContain('xhigh')
+
+    // Shared tiers never disappear.
+    for (const values of [gpt6, gpt5, gpt54]) {
+      expect(values).toContain('low')
+      expect(values).toContain('medium')
+      expect(values).toContain('high')
+    }
+  })
+})

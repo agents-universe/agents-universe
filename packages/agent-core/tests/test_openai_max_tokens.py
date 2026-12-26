@@ -30,6 +30,8 @@ def test_gpt4o_class_still_clamped():
 def test_reasoning_models_still_untouched():
     p = _provider("o3-mini")
     assert p._clamp_max_tokens(128000) == 128000
+    # gpt-6's output ceiling is 128000 — the agent default passes through.
+    assert _provider("gpt-6-luna")._clamp_max_tokens(128000) == 128000
 
 
 def test_glm_prefix_match_is_model_name_scoped():

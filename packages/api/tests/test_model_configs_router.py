@@ -189,6 +189,13 @@ async def test_create_invalid_effort_rejected(client):
     assert resp.status_code == 422
 
 
+async def test_create_xhigh_effort_accepted(client):
+    # xhigh is a real OpenAI value from gpt-5.2 / gpt-6 on — must not 422.
+    resp = await _create(client, provider="openai", model_id="gpt-6-luna", reasoning_effort="xhigh")
+    assert resp.status_code == 200
+    assert resp.json()["reasoning_effort"] == "xhigh"
+
+
 async def test_update_thinking_tri_state(client):
     """Omit → unchanged; explicit false → set; explicit null → cleared.
     The null-clear must go through model_fields_set, not `is not None`."""
@@ -433,3 +440,42 @@ async def test_test_endpoint_exception_log_scrubs_the_key(monkeypatch, caplog):
     assert result["error"] == "Connection test failed"
     assert key not in caplog.text
     assert "[REDACTED]" in caplog.text
+
+
+class _CapturingAsyncClient:
+    """httpx.AsyncClient stand-in that records the posted JSON body."""
+
+    captured: dict | None = None
+
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def post(self, url, *, json=None, **k):
+        _CapturingAsyncClient.captured = json
+        return httpx.Response(
+            200, json={"model": (json or {}).get("model")},
+            request=httpx.Request("POST", str(url)),
+        )
+
+
+async def test_do_test_picks_token_key_by_model_family(monkeypatch):
+    """Reasoning models (gpt-5+/o-series, incl. gpt-6) reject max_tokens —
+    the connection test must send max_completion_tokens for them, or every
+    current OpenAI model fails the test before the user even chats."""
+    from api.routers.model_configs import _do_test
+
+    monkeypatch.setattr("httpx.AsyncClient", _CapturingAsyncClient)
+
+    await _do_test("openai", "gpt-6-luna", "sk-x", None)
+    assert "max_completion_tokens" in _CapturingAsyncClient.captured
+    assert "max_tokens" not in _CapturingAsyncClient.captured
+
+    await _do_test("openai", "gpt-4o", "sk-x", None)
+    assert "max_tokens" in _CapturingAsyncClient.captured
+    assert "max_completion_tokens" not in _CapturingAsyncClient.captured

@@ -3,7 +3,8 @@
  *
  * Best-effort default for the auto-route tier assignment: model_id keywords
  * are matched against the naming conventions of the major providers (as of
- * 2026-08). The result is a starting value the user can override in Settings;
+ * 2026-12, incl. the gpt-6 luna/terra/sol/astra tiers). The result is a
+ * starting value the user can override in Settings;
  * unrecognized models get null and are simply not part of auto routing until
  * the user assigns a tier.
  *
@@ -26,7 +27,7 @@ const LOW_KEYWORDS = [
   '1b', '3b', '7b', '8b',
 ]
 const HIGH_KEYWORDS = [
-  'fable', 'sol', 'opus', 'pro', 'ultra', 'max', 'premium',
+  'fable', 'sol', 'astra', 'opus', 'pro', 'ultra', 'max', 'premium',
   'reasoner', 'thinking', 'large',
 ]
 const MID_KEYWORDS = [

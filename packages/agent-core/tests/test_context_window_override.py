@@ -47,10 +47,17 @@ def test_registry_flows_context_window_through():
 
 
 def test_default_context_window_name_matching():
-    # OpenAI table: gpt-5 → 1M, o-series → 200k, unknown → 128k.
+    # OpenAI table: gpt-5.0-5.5 → 1M, gpt-5.6+/gpt-6 → 922k (their real
+    # input cap), o-series → 200k, unknown → 128k.
     assert default_context_window("openai", "gpt-5.2") == 1_000_000
+    assert default_context_window("openai", "gpt-5.4") == 1_000_000
+    assert default_context_window("openai", "gpt-5.6") == 922_000
+    assert default_context_window("openai", "gpt-6-luna") == 922_000
+    assert default_context_window("openai", "gpt-6.3-astra") == 922_000
     assert default_context_window("openai", "o4-mini") == 200_000
     assert default_context_window("openai", "gpt-4o") == 128_000
+    # Azure GPT-3.5 deployment names must not parse as gpt-35 → 922k.
+    assert default_context_window("openai", "gpt-35-turbo") == 128_000
     # GLM-5.3 (flagship) → 1M; earlier GLM lines → fallback. Three-part
     # versions parse as tuples — float("5.3.1") raised, float("5.10") = 5.1
     # ranked a newer release below 5.3.

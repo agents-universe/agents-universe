@@ -16,7 +16,17 @@ const OPENAI_FALLBACK = 128_000
 /** Same table as openai.py::_context_window (shared by openai + azure_openai). */
 function openaiWindow(modelId: string): number {
   const m = modelId.toLowerCase()
-  if (m.startsWith('gpt-5')) return 1_000_000
+  // Mirrors openai.py::_gpt_version: gpt-N[.M] with major in 5-9 (the window
+  // keeps Azure's "gpt-35-turbo" GPT-3.5 deployment names out).
+  const gptVer = /gpt-(\d+)(?:\.(\d+))?/.exec(m)
+  if (gptVer) {
+    const major = Number(gptVer[1])
+    if (major >= 5 && major <= 9) {
+      const minor = gptVer[2] ? Number(gptVer[2]) : 0
+      // gpt-5.6 and the gpt-6 family share 922k; gpt-5.0-5.5 keep 1M.
+      return major > 5 || minor >= 6 ? 922_000 : 1_000_000
+    }
+  }
   if (['o1', 'o2', 'o3', 'o4'].some((p) => m.startsWith(p))) return 200_000
   // GLM-5.3 is the flagship (1M context); earlier GLM lines get the fallback.
   // Version-tuple compare, not parseFloat: "5.3.1" is not a number and

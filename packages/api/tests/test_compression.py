@@ -990,7 +990,8 @@ def test_default_model_returns_provider_native_ids():
 
     assert _default_model("google_gemini") == "gemini-2.5-flash"
     assert _default_model("anthropic").startswith("claude-")
-    assert _default_model("openai").startswith("gpt-")
+    # gpt-4o-mini retires 2027-01-14; gpt-6-luna is its replacement.
+    assert _default_model("openai") == "gpt-6-luna"
 
 
 @pytest.mark.asyncio

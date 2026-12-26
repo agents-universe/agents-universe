@@ -147,11 +147,14 @@
               <div v-if="cfg.provider === 'openai' || cfg.provider === 'azure_openai'" class="token-url-row">
                 <select v-model="editForms[cfg.config_id].reasoning_effort" class="input token-tier-select">
                   <option :value="null">{{ t('tokenConfig.effortNone') }}</option>
-                  <!-- minimal 400s on o-series; only offer it on gpt-5 ids. -->
-                  <option v-if="(editForms[cfg.config_id].model_id || '').includes('gpt-5')" value="minimal">{{ t('tokenConfig.effortMinimal') }}</option>
+                  <!-- minimal 400s on o-series and from gpt-5.1 on — only the
+                       gpt-5 / gpt-5-mini base ids accept it. -->
+                  <option v-if="/^gpt-5(?:-|$)/.test(editForms[cfg.config_id].model_id || '')" value="minimal">{{ t('tokenConfig.effortMinimal') }}</option>
                   <option value="low">{{ t('tokenConfig.effortLow') }}</option>
                   <option value="medium">{{ t('tokenConfig.effortMedium') }}</option>
                   <option value="high">{{ t('tokenConfig.effortHigh') }}</option>
+                  <!-- xhigh exists from gpt-5.2 / gpt-6 on; older ids 400 on it. -->
+                  <option v-if="/gpt-5\.(?:[2-9]|\d{2,})|gpt-[6-9]/.test(editForms[cfg.config_id].model_id || '')" value="xhigh">{{ t('tokenConfig.effortXhigh') }}</option>
                 </select>
                 <span class="token-url-hint">{{ t('tokenConfig.effortHint') }}</span>
               </div>
@@ -225,10 +228,13 @@
               <div v-if="newProvider === 'openai' || newProvider === 'azure_openai'" class="token-url-row">
                 <select v-model="newReasoningEffort" class="input token-tier-select">
                   <option :value="null">{{ t('tokenConfig.effortNone') }}</option>
-                  <option v-if="newModelId.includes('gpt-5')" value="minimal">{{ t('tokenConfig.effortMinimal') }}</option>
+                  <!-- minimal 400s from gpt-5.1 on — base gpt-5 / gpt-5-mini only. -->
+                  <option v-if="/^gpt-5(?:-|$)/.test(newModelId)" value="minimal">{{ t('tokenConfig.effortMinimal') }}</option>
                   <option value="low">{{ t('tokenConfig.effortLow') }}</option>
                   <option value="medium">{{ t('tokenConfig.effortMedium') }}</option>
                   <option value="high">{{ t('tokenConfig.effortHigh') }}</option>
+                  <!-- xhigh exists from gpt-5.2 / gpt-6 on; older ids 400 on it. -->
+                  <option v-if="/gpt-5\.(?:[2-9]|\d{2,})|gpt-[6-9]/.test(newModelId)" value="xhigh">{{ t('tokenConfig.effortXhigh') }}</option>
                 </select>
                 <span class="token-url-hint">{{ t('tokenConfig.effortHintNew') }}</span>
               </div>

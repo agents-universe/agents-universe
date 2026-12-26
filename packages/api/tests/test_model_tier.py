@@ -33,6 +33,12 @@ def test_openai_tiers():
     assert infer_complexity_tier("openai", "gpt-4o-mini") == "low"
     assert infer_complexity_tier("openai", "gpt-5.4-nano") == "low"
     assert infer_complexity_tier("openai", "o3-mini") == "low"
+    # gpt-6 generation: luna=budget, terra=balanced, sol/astra=flagship tiers.
+    assert infer_complexity_tier("openai", "gpt-6-luna") == "low"
+    assert infer_complexity_tier("openai", "gpt-6.1-terra") == "mid"
+    assert infer_complexity_tier("openai", "gpt-6-sol") == "high"
+    assert infer_complexity_tier("openai", "gpt-6-astra") == "high"
+    assert infer_complexity_tier("openai", "gpt-6.3-astra") == "high"
 
 
 def test_openai_priority_compound_names():

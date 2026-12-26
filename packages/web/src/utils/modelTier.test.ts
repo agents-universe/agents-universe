@@ -31,6 +31,16 @@ describe('inferTier — OpenAI', () => {
     expect(inferTier('openai', 'o3-mini')).toBe('low')
   })
 
+  it('maps the gpt-6 generation tiers', () => {
+    // luna=budget, terra=balanced, sol/astra=flagship (astra needed the
+    // new HIGH keyword — it carried no tier signal before).
+    expect(inferTier('openai', 'gpt-6-luna')).toBe('low')
+    expect(inferTier('openai', 'gpt-6.1-terra')).toBe('mid')
+    expect(inferTier('openai', 'gpt-6-sol')).toBe('high')
+    expect(inferTier('openai', 'gpt-6-astra')).toBe('high')
+    expect(inferTier('openai', 'gpt-6.3-astra')).toBe('high')
+  })
+
   it('weakest matching keyword wins in compound names', () => {
     expect(inferTier('openai', 'gpt-4o-mini')).toBe('low')
     expect(inferTier('openai', 'gpt-4o-pro')).toBe('high')

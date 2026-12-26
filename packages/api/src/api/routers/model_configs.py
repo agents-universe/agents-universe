@@ -94,9 +94,11 @@ def _validate_complexity_tier(value: str | None) -> str | None:
 
 
 # OpenAI reasoning_effort members. No "max" in the OpenAI API; "minimal" is
-# gpt-5-family only (o-series 400s on it) — the UI gates it by model id, the
-# server only membership-validates.
-VALID_REASONING_EFFORTS = ("minimal", "low", "medium", "high")
+# gpt-5-family only (o-series 400s on it) and "xhigh" is gpt-5.2+/gpt-6 only —
+# the UI gates both by model id, the server only membership-validates.
+# "none" is deliberately absent: the provider sends it automatically where
+# Chat Completions requires it (tools + gpt-5.6+), it is not a user setting.
+VALID_REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 
 
 def _validate_reasoning_effort(value: str | None) -> str | None:
@@ -490,7 +492,12 @@ async def _do_test(provider: str, model_id: str, api_key: str, base_url: str | N
                     url_base = f"{url_base}/v1"
                 url = f"{url_base}/chat/completions"
             headers = {"Authorization": f"Bearer {api_key}", "content-type": "application/json"}
-            payload = {"model": model_id, "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]}
+            # Reasoning models (gpt-5+/o-series) reject max_tokens with 400 —
+            # mirror the provider's request branch or the test fails on every
+            # current OpenAI model.
+            from agent_core.providers.openai import is_reasoning_model_id
+            tokens_key = "max_completion_tokens" if is_reasoning_model_id(model_id) else "max_tokens"
+            payload = {"model": model_id, tokens_key: 10, "messages": [{"role": "user", "content": "hi"}]}
 
         # User-controlled base_url must pass the same SSRF gate as every
         # other outbound URL: literal-IP/metadata checks always on, port

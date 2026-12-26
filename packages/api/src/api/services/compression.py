@@ -306,10 +306,10 @@ def _default_model(provider: str) -> str:
     # raises before this table is consulted.)
     defaults = {
         "anthropic": "claude-haiku-4-5-20251001",
-        "openai": "gpt-4o-mini",
+        "openai": "gpt-6-luna",
         "google_gemini": "gemini-2.5-flash",
     }
-    return defaults.get(provider, "gpt-4o-mini")
+    return defaults.get(provider, "gpt-6-luna")
 
 
 # Map-reduce summarization knobs for the manual path. A single complete()

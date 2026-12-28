@@ -391,6 +391,13 @@ def parse_inbound_message(params: dict) -> InboundMessage:
     out.text = "\n".join(c for c in text_chunks if c).strip()
     if not out.text and not out.attachments:
         raise RpcInvalidParams("message must contain text or file parts")
+    # Same ≤10 bound as RunRequest.attachments and the WS message path —
+    # without it a client could push an unbounded part list past the caps
+    # every other entry point enforces.
+    if len(out.attachments) > 10:
+        raise RpcInvalidParams(
+            "message may carry at most 10 file parts", reason="TOO_MANY_ATTACHMENTS"
+        )
     context_id = msg.get("contextId")
     task_id = msg.get("taskId")
     if context_id is not None:

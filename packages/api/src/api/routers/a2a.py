@@ -334,7 +334,10 @@ async def _spawn_run(request, publish, conversation_id: str, transport) -> async
                     "content": transport_text(transport),
                     "fixed_config_id": publish.model_config_id,
                     "agent_id": publish.agent_slug,
-                    "attachments": getattr(transport, "attachments", None) or [],
+                    # File parts stashed by the handlers — the transports
+                    # have no .attachments attribute of their own, so a
+                    # getattr here would silently drop every inbound file.
+                    "attachments": transport_attachments(transport),
                 },
                 user_id=publish.owner_id,
                 transport=transport,

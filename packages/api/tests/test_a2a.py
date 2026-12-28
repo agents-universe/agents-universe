@@ -348,6 +348,64 @@ async def test_send_continues_via_context_id(client, db, make_project, monkeypat
     assert conv.publish_id == str(publish.publish_id)
 
 
+async def test_send_file_parts_reach_run_turn(client, db, make_project, monkeypatch):
+    """Parsed file parts must arrive on msg['attachments'].
+
+    The handlers stash them as inbound_attachments on the transport; the
+    spawn path has to read THAT attribute — the transports define no
+    .attachments of their own, so a getattr there drops every inbound file.
+    """
+    publish, plain = await _make_keyed_publish(db, make_project)
+    captured: dict = {}
+    monkeypatch.setattr("api.services.agent_turn.run_turn",
+                        _spy_run_turn(captured))
+    headers = _key_headers(publish.publish_id, plain)
+
+    r = await client.post(f"/api/p/{publish.publish_id}/a2a", headers=headers,
+                          json=_rpc("message/send", _legacy_user_msg("warmup")))
+    ctx = r.json()["result"]["contextId"]
+
+    url = f"/api/media/{publish.project_id}/{ctx}/report.pdf"
+    msg = _legacy_user_msg("see attached")
+    msg["message"]["parts"].append({
+        "kind": "file",
+        "file": {"fileUri": url, "name": "report.pdf", "mimeType": "application/pdf"},
+    })
+    r = await client.post(f"/api/p/{publish.publish_id}/a2a", headers=headers,
+                          json=_rpc("message/send", msg, request_id=2))
+    assert r.status_code == 200, r.text
+
+    assert captured["attachments"] == [
+        {"url": url, "name": "report.pdf", "media_type": "application/pdf"}
+    ]
+
+
+async def test_send_more_than_ten_file_parts_rejected(
+    client, db, make_project, monkeypatch
+):
+    """The ≤10 attachment bound holds on the A2A entry point too."""
+    publish, plain = await _make_keyed_publish(db, make_project)
+    captured: dict = {}
+    monkeypatch.setattr("api.services.agent_turn.run_turn",
+                        _spy_run_turn(captured))
+
+    msg = _legacy_user_msg("flood")
+    for i in range(11):
+        msg["message"]["parts"].append(
+            {"kind": "file", "file": {"fileUri": f"/api/media/p/c/f{i}.png"}}
+        )
+    r = await client.post(
+        f"/api/p/{publish.publish_id}/a2a",
+        headers=_key_headers(publish.publish_id, plain),
+        json=_rpc("message/send", msg),
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["error"]["code"] == -32602
+    # Fail fast: the rejected message must not consume a run.
+    assert captured == {}
+
+
 # ── message/stream (SSE) ─────────────────────────────────────────────────────
 
 

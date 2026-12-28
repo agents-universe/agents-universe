@@ -5,6 +5,7 @@ Configures proxy, SSL, timeout, and SSRF protection from environment.
 from __future__ import annotations
 
 import os
+import re
 from urllib.parse import urlparse
 
 import httpx
@@ -35,6 +36,44 @@ def _header_value_problem(value: str) -> str | None:
     # spaces/tabs between non-space runs are legal.
     if value != value.strip(" \t"):
         return "has leading or trailing whitespace (a pasted trailing space, perhaps)"
+    return None
+
+
+# Path/CQL parameters interpolated into external-service request targets.
+_ISSUE_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}-\d{1,12}$")
+_NUMERIC_ID_RE = re.compile(r"^\d{1,20}$")
+
+
+def issue_key_problem(key: object) -> str | None:
+    """Why *key* cannot be interpolated into a Jira URL path, or None.
+
+    Issue keys arrive from the model (tool params) or the URL (integration
+    proxy path params). An unvalidated key can carry ``../`` — httpx
+    normalizes dot segments, so ``issue/../../myself`` becomes a GET of an
+    arbitrary path on the Jira host with the stored token — or ``?`` / ``#``
+    to append query/fragment data. The shape below is Atlassian's own
+    project-key + issue-number format; anything else fails closed.
+    """
+    if not isinstance(key, str) or not _ISSUE_KEY_RE.fullmatch(key):
+        return "must look like PROJECT-123 (a project key, one dash, a number)"
+    return None
+
+
+def page_id_problem(page_id: object) -> str | None:
+    """Why *page_id* cannot be interpolated into a Confluence path/CQL, or None.
+
+    Same rationale as :func:`issue_key_problem`: ``../`` in a content path
+    reaches arbitrary endpoints on the Confluence host, and an unquoted
+    CQL fragment (``ancestor=`` is built by string interpolation) can widen
+    a tree walk into an arbitrary search. Content ids are numeric in every
+    supported Confluence edition; bare ints pass (they stringify to digits).
+    """
+    if isinstance(page_id, bool):
+        return "must be a numeric content id"
+    if isinstance(page_id, int):
+        page_id = str(page_id)
+    if not isinstance(page_id, str) or not _NUMERIC_ID_RE.fullmatch(page_id):
+        return "must be a numeric content id"
     return None
 
 

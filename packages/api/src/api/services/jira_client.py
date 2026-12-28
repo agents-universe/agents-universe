@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from agent_core.tools._http import issue_key_problem
 from agent_core.tools._wiki import markdown_to_wiki
 from api.config import get_settings
 
@@ -55,10 +56,23 @@ class JiraClient:
             "Accept": "application/json",
         }
 
+    def _issue_url(self, issue_key: str) -> str:
+        """Validated ``.../issue/{key}`` — the only way a key enters a URL.
+
+        Path params are single segments after routing, but a decoded ``..``
+        still normalizes one level up and ``?``/``#`` still rewrite the
+        request; validate the Atlassian key shape fail-closed (callers'
+        handlers turn ValueError into their own error surface).
+        """
+        problem = issue_key_problem(issue_key)
+        if problem:
+            raise ValueError(f"issue_key {problem}")
+        return f"{self.base_url}/rest/api/2/issue/{issue_key}"
+
     async def get_issue(self, issue_key: str) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}",
+                self._issue_url(issue_key),
                 headers=self._headers,
             )
             resp.raise_for_status()
@@ -67,7 +81,7 @@ class JiraClient:
     async def get_issue_comments(self, issue_key: str) -> list[dict]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}/comment",
+                self._issue_url(issue_key) + "/comment",
                 headers=self._headers,
             )
             resp.raise_for_status()
@@ -76,7 +90,7 @@ class JiraClient:
     async def get_issue_transitions(self, issue_key: str) -> list[dict]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}/transitions",
+                self._issue_url(issue_key) + "/transitions",
                 headers=self._headers,
             )
             resp.raise_for_status()
@@ -85,7 +99,7 @@ class JiraClient:
     async def add_comment(self, issue_key: str, body: str) -> dict:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.post(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}/comment",
+                self._issue_url(issue_key) + "/comment",
                 headers=self._headers,
                 # v2 API renders string bodies as wiki markup, not Markdown.
                 json={"body": markdown_to_wiki(body)},
@@ -145,7 +159,7 @@ class JiraClient:
 
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.post(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}/transitions",
+                self._issue_url(issue_key) + "/transitions",
                 headers=self._headers,
                 json={"transition": {"id": target["id"]}},
             )
@@ -164,7 +178,7 @@ class JiraClient:
         async with httpx.AsyncClient(timeout=60.0, verify=self.ssl_verify) as client:
             with open(file_path, "rb") as f:
                 resp = await client.post(
-                    f"{self.base_url}/rest/api/2/issue/{issue_key}/attachments",
+                    self._issue_url(issue_key) + "/attachments",
                     headers=headers,
                     files={"file": (path.name, f, "application/octet-stream")},
                 )
@@ -186,7 +200,7 @@ class JiraClient:
             fields = {**fields, "description": markdown_to_wiki(fields["description"])}
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.put(
-                f"{self.base_url}/rest/api/2/issue/{issue_key}",
+                self._issue_url(issue_key),
                 headers=self._headers,
                 json={"fields": fields},
             )

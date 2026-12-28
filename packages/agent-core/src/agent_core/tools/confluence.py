@@ -13,7 +13,7 @@ import httpx
 
 from .base import Tool, ToolContext
 from ._auth import ToolAuthError, get_token, get_token_optional
-from ._http import _header_value_problem, ensure_http_client
+from ._http import _header_value_problem, ensure_http_client, page_id_problem
 from .shell import redact_secrets
 
 _log = logging.getLogger(__name__)
@@ -283,6 +283,10 @@ class ConfluenceTool(Tool):
         body = params.get("body", "")
         if not page_id or not title:
             return {"error": "page_id and title are required for update_page"}
+        # Both fetch and PUT below interpolate page_id into the content path.
+        problem = page_id_problem(page_id)
+        if problem:
+            return {"error": f"page_id {problem}"}
 
         # Fetch current version number
         resp = await client._http.get(
@@ -352,6 +356,12 @@ class _ConfluenceClient:
         # with a byte cap (mirrors api_request's streaming cap): a plain
         # request() buffers the whole page before any size check could run.
         _MAX_PAGE_BYTES = 5 * 1024 * 1024
+        # page_id enters the URL path: ``../`` normalizes (httpx) to an
+        # arbitrary endpoint of the Confluence host with the stored token.
+        # Validate before the transport — this op's contract is an error dict.
+        problem = page_id_problem(page_id)
+        if problem:
+            return {"id": page_id, "error": f"page_id {problem}"}
         try:
             async with self._http.stream(
                 "GET",
@@ -390,6 +400,13 @@ class _ConfluenceClient:
         }
 
     async def get_page_tree(self, root_page_id: str, max_pages: int = 100) -> list[dict]:
+        # root_page_id is interpolated into the CQL string unquoted — a
+        # fragment could widen the walk into an arbitrary search — and the
+        # contract is a numeric content id anyway. Fail closed; execute()'s
+        # handler turns this into a tool error.
+        problem = page_id_problem(root_page_id)
+        if problem:
+            raise ValueError(f"root_page_id {problem}")
         pages: list[dict] = []
         start = 0
         while len(pages) < max_pages:

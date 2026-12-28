@@ -11,6 +11,8 @@ from typing import Any
 
 import httpx
 
+from agent_core.tools._http import page_id_problem
+
 from api.config import get_settings
 
 
@@ -63,6 +65,9 @@ class ConfluenceClient:
         return f"{self.base_url}/wiki/rest/api"
 
     async def get_page(self, page_id: str, expand: str = "body.storage,version") -> dict[str, Any]:
+        problem = page_id_problem(page_id)
+        if problem:
+            raise ValueError(f"page_id {problem}")
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
                 f"{self._rest_base}/content/{page_id}",
@@ -73,6 +78,10 @@ class ConfluenceClient:
             return resp.json()
 
     async def get_page_tree(self, root_page_id: str, max_pages: int = 100) -> list[dict]:
+        # root_page_id is interpolated into the CQL string unquoted.
+        problem = page_id_problem(root_page_id)
+        if problem:
+            raise ValueError(f"root_page_id {problem}")
         pages = []
         start = 0
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:

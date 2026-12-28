@@ -12,7 +12,7 @@ import httpx
 
 from .base import Tool, ToolContext
 from ._auth import ToolAuthError, get_token, get_token_optional
-from ._http import _header_value_problem, ensure_http_client
+from ._http import _header_value_problem, ensure_http_client, issue_key_problem
 from .shell import redact_secrets
 from ._wiki import markdown_to_wiki
 
@@ -660,6 +660,19 @@ class _JiraClient:
             auth = f"Basic {cred}"
         return {"Authorization": auth, "Content-Type": "application/json", "Accept": "application/json"}
 
+    def _issue_url(self, key: str) -> str:
+        """Validated ``.../issue/{key}`` — the only way a key enters a URL.
+
+        Keys come from the model; an unvalidated one can carry ``../``
+        (httpx normalizes dot segments, so the request lands on an
+        arbitrary path of the Jira host with the stored token) or ``?``/
+        ``#``. Fail closed before the transport sees it.
+        """
+        problem = issue_key_problem(key)
+        if problem:
+            raise ValueError(f"issue_key {problem}")
+        return f"{self.base_url}/rest/api/2/issue/{key}"
+
     async def _get_capped(
         self,
         url: str,
@@ -706,19 +719,21 @@ class _JiraClient:
         return json.loads(b"".join(chunks).decode("utf-8", errors="replace"))
 
     async def get_issue(self, key: str) -> dict:
-        return await self._get_capped(f"{self.base_url}/rest/api/2/issue/{key}")
+        return await self._get_capped(self._issue_url(key))
 
     async def get_comments(self, key: str) -> list[dict]:
         return (await self._get_capped(
-            f"{self.base_url}/rest/api/2/issue/{key}/comment")).get("comments", [])
+            self._issue_url(key) + "/comment")).get("comments", [])
 
     async def get_comment(self, key: str, comment_id: str) -> dict:
+        if not (isinstance(comment_id, str) and comment_id.isdigit() and len(comment_id) <= 20):
+            raise ValueError("comment_id must be a numeric id")
         return await self._get_capped(
-            f"{self.base_url}/rest/api/2/issue/{key}/comment/{comment_id}")
+            self._issue_url(key) + f"/comment/{comment_id}")
 
     async def get_transitions(self, key: str) -> list[dict]:
         return (await self._get_capped(
-            f"{self.base_url}/rest/api/2/issue/{key}/transitions")).get("transitions", [])
+            self._issue_url(key) + "/transitions")).get("transitions", [])
 
     async def create_issue(self, project_key: str, summary: str, description: str = "",
                            issue_type: str = "Task", labels: list[str] | None = None) -> dict:
@@ -741,12 +756,12 @@ class _JiraClient:
         if "description" in fields and fields["description"]:
             fields = {**fields, "description": markdown_to_wiki(fields["description"])}
         resp = await self._http.put(
-            f"{self.base_url}/rest/api/2/issue/{key}", headers=self._headers, json={"fields": fields})
+            self._issue_url(key), headers=self._headers, json={"fields": fields})
         resp.raise_for_status()
 
     async def add_comment(self, key: str, body: str) -> dict:
         resp = await self._http.post(
-            f"{self.base_url}/rest/api/2/issue/{key}/comment",
+            self._issue_url(key) + "/comment",
             # v2 API renders string bodies as wiki markup, not Markdown.
             headers=self._headers, json={"body": markdown_to_wiki(body)})
         resp.raise_for_status()
@@ -760,7 +775,7 @@ class _JiraClient:
 
     async def transition_issue(self, key: str, transition_id: str) -> None:
         resp = await self._http.post(
-            f"{self.base_url}/rest/api/2/issue/{key}/transitions",
+            self._issue_url(key) + "/transitions",
             headers=self._headers, json={"transition": {"id": transition_id}})
         resp.raise_for_status()
 
@@ -774,7 +789,7 @@ class _JiraClient:
         # attachment would block every concurrent task.
         data = await asyncio.to_thread(path.read_bytes)
         resp = await self._http.post(
-            f"{self.base_url}/rest/api/2/issue/{key}/attachments",
+            self._issue_url(key) + "/attachments",
             headers=headers,
             files={"file": (path.name, data, "application/octet-stream")},
         )

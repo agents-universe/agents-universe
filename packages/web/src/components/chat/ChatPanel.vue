@@ -110,6 +110,13 @@
         :key="msg.id"
         :message="msg"
       />
+
+      <!-- Ephemeral /loop and /goal confirmations (start + terminal) -->
+      <ConversationNotice
+        v-for="notice in convStore.notices"
+        :key="notice.id"
+        :notice="notice"
+      />
     </div>
 
     <!-- /loop and /goal status bar — active continuation + stop -->
@@ -155,6 +162,7 @@ import ThinkingBlock from './ThinkingBlock.vue'
 import ToolCallCard from './ToolCallCard.vue'
 import TaskPlanCard from './TaskPlanCard.vue'
 import SelectionDialog from './SelectionDialog.vue'
+import ConversationNotice from './ConversationNotice.vue'
 import ContinuationBar from './ContinuationBar.vue'
 import Composer from './composer/Composer.vue'
 import AgentCapabilitiesCard from './AgentCapabilitiesCard.vue'
@@ -262,6 +270,8 @@ const renderedStreaming = computed(() =>
 // so the watch fires on actual changes, not on every mutation.
 const scrollSignature = computed(() => [
   convStore.messages.length,
+  // Ephemeral /loop and /goal echoes land at the bottom like messages.
+  convStore.notices.map((n) => n.id).join('|'),
   convStore.streamingContent.length,
   convStore.tasks.map((t) =>
     `${t.id}:${t.status}:${t.summary?.length ?? 0}:${t.error?.length ?? 0}`,

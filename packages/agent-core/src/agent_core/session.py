@@ -260,6 +260,9 @@ class ConversationSession:
                     # Terminal goal state from mark_goal_complete — losing it
                     # would leave the continuation engine re-firing forever.
                     "goal_status",
+                    # Self-pacing pick from schedule_loop_next — losing it
+                    # degrades the loop to the fixed fallback delay.
+                    "loop_pace",
                 ):
                     kept.append(ev)
             # Leave one slot for the sentinel below so forward_events() can

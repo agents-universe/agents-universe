@@ -307,6 +307,7 @@ class Agent:
         personal_memory_context: str = "",
         active_plan_context: str = "",
         active_goal_context: str = "",
+        active_loop_context: str = "",
         workflow_registry: Any = None,
         tier_map: dict[str, str] | None = None,  # {complexity tier: config_id}, auto-route mode
     ) -> None:
@@ -323,6 +324,7 @@ class Agent:
         self._personal_memory_context = personal_memory_context
         self._active_plan_context = active_plan_context
         self._active_goal_context = active_goal_context
+        self._active_loop_context = active_loop_context
         # Filter out MCP markers (mcp / mcp:<slug>) - they are resolved into
         # dynamic tool instances by attach_mcp_tools() before run().
         static_tool_names = [t for t in config.tools if not t.startswith("mcp")]
@@ -336,6 +338,12 @@ class Agent:
             from .tools.goal import MarkGoalCompleteTool
 
             self._tools["mark_goal_complete"] = MarkGoalCompleteTool()
+        # schedule_loop_next is the self-pacing counterpart: injected only
+        # while an auto-paced loop iteration runs (interval_seconds IS NULL).
+        if active_loop_context:
+            from .tools.schedule_loop_next import ScheduleLoopNextTool
+
+            self._tools["schedule_loop_next"] = ScheduleLoopNextTool()
         self._turn = 0
         self._current_task_id: str | None = None
         self._prompt_dirty = False
@@ -1038,6 +1046,9 @@ class Agent:
 
         if self._active_goal_context:
             parts.append(f"\n{self._active_goal_context}")
+
+        if self._active_loop_context:
+            parts.append(f"\n{self._active_loop_context}")
 
         if self._pending_task_context:
             parts.append(f"\n{self._pending_task_context}")

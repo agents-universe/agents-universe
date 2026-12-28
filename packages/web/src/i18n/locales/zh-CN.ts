@@ -384,7 +384,7 @@ export default {
   },
   slashCommands: {
     plan: '制定计划',
-    loop: '循环执行：/loop 5m <提示词> — 按间隔反复运行',
+    loop: '循环执行：/loop 5m <提示词> — 按间隔反复运行（省略间隔=模型自调度）',
     goal: '目标推进：/goal <目标> — 自主推进直到达成',
     review: '审查代码',
     summarize: '总结要点',
@@ -529,6 +529,12 @@ export default {
     goalLabel: '目标',
     barLoop: '循环运行中 · 第 {n}/{max} 次',
     barGoal: '目标推进中 · 第 {n}/{max} 步',
+    noticeLoopStarted: '循环已启动 · {pace} · 最多 {max} 次：{prompt}',
+    noticeGoalStarted: '目标已设定 · 最多 {max} 步：{prompt}',
+    noticeLoopStopped: '循环已停止（完成 {n} 次）',
+    noticeGoalStopped: '目标已停止（第 {n} 步）',
+    noticeGoalCompleted: '目标已完成（第 {n} 步）',
+    noticeFailed: '自动推进失败（{n} 次后停止）',
   },
   emptyProject: {
     tagline: '智能体宇宙 —— 智能体即服务',

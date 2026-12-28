@@ -582,9 +582,17 @@ async def run_turn(
             # it: the child could call mark_goal_complete against the parent's
             # goal, and its event would be dropped by the delegation filter
             # anyway (silently "completing" from the model's point of view).
+            # Same gating for the self-paced loop block: a child must not
+            # re-pace the parent's loop.
             active_goal_ctx = ""
+            active_loop_ctx = ""
             if not nested:
                 active_goal_ctx = await _load_active_goal(db, conversation_id)
+                # The pacing block belongs to engine iterations only (the
+                # engine tags its msg with _continuation) — a user's own
+                # message between runs must not be told to re-pace the loop.
+                if msg.get("_continuation"):
+                    active_loop_ctx = await _load_active_loop(db, conversation_id)
 
             # Scan pending task temp files and append as context
             pending_files_content = await _scan_pending_task_files(
@@ -718,6 +726,7 @@ async def run_turn(
                 personal_memory_context=personal_memory_ctx,
                 active_plan_context=active_plan_ctx,
                 active_goal_context=active_goal_ctx,
+                active_loop_context=active_loop_ctx,
                 workflow_registry=workflow_registry,
                 # Plan subtasks route by their estimated_complexity only in
                 # auto mode; explicit selections keep the session provider.
@@ -1274,6 +1283,15 @@ async def run_turn(
                             if event.data.get("status") == "completed":
                                 from api.services.continuation import complete_goal
                                 await complete_goal(conversation_id)
+                        elif event.type == "loop_pace" and not nested:
+                            # schedule_loop_next picked the next iteration's
+                            # delay — stamp next_run_at so the engine sleeps
+                            # until then instead of the auto-mode fallback.
+                            from api.services.continuation import pace
+                            await pace(
+                                conversation_id,
+                                int(event.data.get("delay_seconds") or 0),
+                            )
                     except asyncio.CancelledError:
                         # CancelledError is a BaseException — it must be surfaced
                         # (the previous silent catchless unwind dropped the
@@ -2379,6 +2397,38 @@ async def _load_active_goal(db, conversation_id: str) -> str:
         "is fully achieved, call the `mark_goal_complete` tool (do not just "
         "say it is done). If blocked, state the blocker and keep pushing or "
         "adjust the approach."
+    )
+
+
+async def _load_active_loop(db, conversation_id: str) -> str:
+    """Self-paced loop block for auto-mode iterations (interval IS NULL).
+
+    Fixed-interval loops return "" — the user already chose the cadence and
+    ``schedule_loop_next`` is not injected for them.
+    """
+    from sqlalchemy import select
+    from api.models.conversation import ConversationContinuation
+
+    result = await db.execute(
+        select(ConversationContinuation).where(
+            ConversationContinuation.conversation_id == conversation_id,
+            ConversationContinuation.kind == "loop",
+            ConversationContinuation.status == "active",
+            ConversationContinuation.interval_seconds.is_(None),
+        )
+    )
+    row = result.scalars().first()
+    if row is None:
+        return ""
+    return (
+        "## Active Loop (self-paced)\n"
+        "This turn is one iteration of a user-defined loop with NO fixed "
+        "interval — you decide when the next one runs. Before ending the "
+        "turn, call `schedule_loop_next` with `delay_seconds` (seconds from "
+        "now, e.g. 60 when blocked or actively changing, 900 when nothing "
+        "will change soon) and a one-line `reason`. If you never call it, "
+        "the loop falls back to a fixed 60-second wait. The loop ends at its "
+        "max iterations or when the user runs /loop stop."
     )
 
 

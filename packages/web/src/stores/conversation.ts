@@ -14,6 +14,7 @@ import type {
   ConversationRun,
   TurnPhase,
   ContinuationState,
+  ContinuationNotice,
 } from '@/types'
 
 /**
@@ -39,6 +40,13 @@ export function mapDbTasks(tasks: DbTask[]): AgentTask[] {
       dependsOn: raw.depends_on ?? undefined,
     }
   })
+}
+
+/** Compact interval label for continuation notices/status ("5m", "1h", "45s"). */
+function _fmtIntervalSeconds(seconds: number): string {
+  if (seconds % 3600 === 0) return `${seconds / 3600}h`
+  if (seconds % 60 === 0) return `${seconds / 60}m`
+  return `${seconds}s`
 }
 
 /** An optimistic user message awaiting its server-side confirmation. */
@@ -101,6 +109,8 @@ interface ConversationRuntime {
    *  events + GET .../continuation). One slot per conversation — starting
    *  one kind stops the other server-side. */
   continuation: ContinuationState | null
+  /** Ephemeral start/stop confirmations rendered as chat notice lines. */
+  notices: ContinuationNotice[]
 }
 
 function createRuntime(): ConversationRuntime {
@@ -134,6 +144,7 @@ function createRuntime(): ConversationRuntime {
     abortSnapshotted: false,
     lastRun: null,
     continuation: null,
+    notices: [],
   }
 }
 
@@ -201,6 +212,7 @@ export const useConversationStore = defineStore('conversation', () => {
   const contextUsage = computed(() => activeRuntime.value?.contextUsage ?? null)
   const tasks = computed(() => activeRuntime.value?.tasks ?? [])
   const continuation = computed(() => activeRuntime.value?.continuation ?? null)
+  const notices = computed(() => activeRuntime.value?.notices ?? [])
   const loadedKnowledge = computed(() => activeRuntime.value?.loadedKnowledge ?? [])
   const activeToolCalls = computed(() => activeRuntime.value?.activeToolCalls ?? [])
   const streamingImages = computed(() => activeRuntime.value?.streamingImages ?? [])
@@ -1133,7 +1145,8 @@ export const useConversationStore = defineStore('conversation', () => {
   /** Apply a loop_status / goal_status frame or a GET .../continuation row.
    *  null clears (a reload found no continuation); the mark_goal_complete
    *  tool frame carries only `status` (+ summary) — merge it into the known
-   *  row instead of wiping prompt/counts. */
+   *  row instead of wiping prompt/counts. Start frames and active→terminal
+   *  transitions append an ephemeral chat notice (the CC-style echo). */
   function setContinuation(raw: unknown, targetId?: string) {
     const id = targetId ?? activeId.value
     if (!id) return
@@ -1147,13 +1160,72 @@ export const useConversationStore = defineStore('conversation', () => {
     delete patch.type
     delete patch.summary
     const prev = rt.continuation
+    let next: ContinuationState | null = prev
     if (prev && (patch.prompt === undefined || patch.kind === undefined)) {
-      rt.continuation = { ...prev, ...patch, kind: prev.kind } as ContinuationState
+      next = { ...prev, ...patch, kind: prev.kind } as ContinuationState
     } else if (patch.kind !== undefined) {
-      rt.continuation = patch as ContinuationState
+      next = patch as ContinuationState
     }
     // Partial frame (no kind) with no prior row — nothing to anchor to;
     // the next full frame or the GET restore supplies the whole row.
+    rt.continuation = next
+    if (next) _maybePushContinuationNotice(rt, prev, next, patch.started === true)
+  }
+
+  /** Chat echo for /loop|/goal: one line on start, one on the way out of
+   *  'active'. Guarded by the status transition so re-sent/restored rows
+   *  never double-print; capped so a chatty session can't grow unbounded. */
+  function _maybePushContinuationNotice(
+    rt: ConversationRuntime,
+    prev: ContinuationState | null,
+    next: ContinuationState,
+    started: boolean,
+  ) {
+    let action: ContinuationNotice['action'] | null = null
+    if (started && next.status === 'active') {
+      action = 'started'
+    } else if (prev && prev.status === 'active' && next.status !== 'active') {
+      action = next.status === 'completed'
+        ? 'completed'
+        : next.status === 'failed' ? 'failed' : 'stopped'
+    }
+    if (!action) return
+    rt.notices.push({
+      id: `cont-${Date.now()}-${rt.notices.length}`,
+      kind: next.kind,
+      action,
+      text: _continuationNoticeText(next, action),
+    })
+    if (rt.notices.length > 30) rt.notices.splice(0, rt.notices.length - 30)
+  }
+
+  function _continuationNoticeText(
+    row: ContinuationState,
+    action: ContinuationNotice['action'],
+  ): string {
+    const t = i18n.global.t
+    if (action === 'started') {
+      if (row.kind === 'loop') {
+        const pace = row.interval_seconds != null
+          ? t('continuation.everyInterval', { interval: _fmtIntervalSeconds(row.interval_seconds) })
+          : t('continuation.autoPace')
+        return t('continuation.noticeLoopStarted', {
+          pace, max: row.max_iterations, prompt: row.prompt,
+        })
+      }
+      return t('continuation.noticeGoalStarted', {
+        max: row.max_iterations, prompt: row.prompt,
+      })
+    }
+    if (action === 'completed') {
+      return t('continuation.noticeGoalCompleted', { n: row.iterations_done })
+    }
+    if (action === 'failed') {
+      return t('continuation.noticeFailed', { n: row.iterations_done })
+    }
+    return row.kind === 'loop'
+      ? t('continuation.noticeLoopStopped', { n: row.iterations_done })
+      : t('continuation.noticeGoalStopped', { n: row.iterations_done })
   }
 
   function updateTask(id: string, updates: Partial<AgentTask>, targetId?: string) {
@@ -1470,6 +1542,7 @@ export const useConversationStore = defineStore('conversation', () => {
     updateTask,
     setContinuation,
     continuation,
+    notices,
     setLoadedKnowledge,
     addToolCall,
     upgradeToolCall,

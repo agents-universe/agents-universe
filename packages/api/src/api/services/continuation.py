@@ -8,8 +8,13 @@ scheduler and channel pipeline use.
 
 Scheduling model (single replica, same assumption as services/scheduler.py):
 
-- **pacing** — the next iteration starts ``interval_seconds`` after the
-  previous run *start* (``None`` = auto: as soon as the previous turn ends);
+- **fixed interval** — the bump stamps ``next_run_at = start + interval``;
+  the engine sleeps until that instant (pacing from run START, so a slow
+  iteration doesn't stack interval + duration);
+- **self-paced (``interval_seconds IS NULL``)** — the model calls
+  ``schedule_loop_next`` during the iteration (``loop_pace`` event →
+  ``pace()`` stamps ``next_run_at``); without a call the engine falls back
+  to ``AUTO_FALLBACK_SECONDS``;
 - **idle** — an iteration only claims the conversation when no other turn
   holds it; a busy conversation is waited out event-driven (``notify_
   turn_end`` from ``run_turn``'s teardown) with a 1s fallback tick;
@@ -37,6 +42,10 @@ from api.models.conversation import Conversation, ConversationContinuation
 from .commands import ParsedCommand
 
 _log = logging.getLogger("agents_universe.continuation")
+
+# Auto-mode wait when the model never calls schedule_loop_next in an
+# iteration — bounded so a pacing-less loop cannot hot-fire token burn.
+AUTO_FALLBACK_SECONDS = 60
 
 # Per-conversation engine tasks. Keyed by conversation_id; a finished task
 # removes itself, a start() on a live task is a no-op re-check.
@@ -74,7 +83,7 @@ def notify_turn_end(conversation_id: str) -> None:
         ev.set()
 
 
-def _payload(row: ConversationContinuation, event_type: str) -> dict:
+def _payload(row: ConversationContinuation, event_type: str, *, started: bool = False) -> dict:
     return {
         "type": event_type,
         "kind": row.kind,
@@ -85,16 +94,21 @@ def _payload(row: ConversationContinuation, event_type: str) -> dict:
         "iterations_done": row.iterations_done,
         "last_run_at": row.last_run_at.isoformat() if row.last_run_at else None,
         "next_run_at": row.next_run_at.isoformat() if row.next_run_at else None,
+        # True only on the /loop|/goal START frame — the client renders the
+        # chat confirmation echo from this flag (not from every bump).
+        "started": started,
     }
 
 
-async def _broadcast(conversation_id: str, row: ConversationContinuation) -> None:
+async def _broadcast(
+    conversation_id: str, row: ConversationContinuation, *, started: bool = False
+) -> None:
     """Push the row's status to every live socket on the conversation."""
     from api.websocket.manager import manager
 
     event_type = "loop_status" if row.kind == "loop" else "goal_status"
     try:
-        await manager.send(conversation_id, _payload(row, event_type))
+        await manager.send(conversation_id, _payload(row, event_type, started=started))
     except Exception:
         _log.debug("continuation status broadcast failed for %s", conversation_id, exc_info=True)
 
@@ -169,10 +183,14 @@ async def start(conversation_id: str, cmd: ParsedCommand, user_id: str) -> dict:
             db.add(row)
             await db.commit()
             await db.refresh(row)
-            payload = _payload(row, "loop_status" if cmd.kind == "loop" else "goal_status")
+            payload = _payload(
+                row,
+                "loop_status" if cmd.kind == "loop" else "goal_status",
+                started=True,
+            )
 
     _spawn(conversation_id)
-    await _broadcast(conversation_id, row)
+    await _broadcast(conversation_id, row, started=True)
     return payload
 
 
@@ -231,6 +249,40 @@ async def stop_all(conversation_id: str) -> None:
         ev.set()
     for row in rows:
         await _broadcast(conversation_id, row)
+
+
+async def pace(conversation_id: str, delay_seconds: int) -> None:
+    """Stamp next_run_at from a schedule_loop_next call (auto-paced loop).
+
+    No-op unless an active loop row exists — a stray event from a turn that
+    outlived its loop must not reschedule anything. The frame itself already
+    went out via forward_events' generic transport send; this only writes the
+    row and re-broadcasts the full status so open tabs see the new time.
+    """
+    try:
+        delay = int(delay_seconds)
+    except (TypeError, ValueError):
+        return
+    if delay < 1:
+        return
+    delay = min(delay, 86400)
+    async with _lock:
+        async with AsyncSessionLocal() as db:
+            row = (
+                await db.execute(
+                    select(ConversationContinuation).where(
+                        ConversationContinuation.conversation_id == conversation_id,
+                        ConversationContinuation.status == "active",
+                        ConversationContinuation.kind == "loop",
+                    )
+                )
+            ).scalars().first()
+            if row is None:
+                return
+            row.next_run_at = _now() + timedelta(seconds=delay)
+            row.updated_at = _now()
+            await db.commit()
+    await _broadcast(conversation_id, row)
 
 
 async def complete_goal(conversation_id: str) -> None:
@@ -353,22 +405,31 @@ def _iteration_prompt(row: ConversationContinuation, n: int) -> str:
     )
 
 
-async def _bump_iteration(row_id: str, n: int, interval_seconds: int | None) -> None:
-    next_run = None
-    if interval_seconds:
-        next_run = _now() + timedelta(seconds=interval_seconds)
+async def _bump_iteration(
+    row_id: str, n: int, interval_seconds: int | None
+) -> tuple[datetime, datetime | None]:
+    """Stamp iteration n's counters; return (last_run_at, next_run_at).
+
+    The stamps are returned so the caller can mirror them onto its detached
+    row before broadcasting — the UPDATE bypasses that instance, and a
+    broadcast carrying the pre-bump next_run_at would show the PREVIOUS
+    iteration's slot (a past instant) in the plan panel.
+    """
+    stamped = _now()
+    next_run = stamped + timedelta(seconds=interval_seconds) if interval_seconds else None
     async with AsyncSessionLocal() as db:
         await db.execute(
             update(ConversationContinuation)
             .where(ConversationContinuation.continuation_id == row_id)
             .values(
                 iterations_done=n,
-                last_run_at=_now(),
+                last_run_at=stamped,
                 next_run_at=next_run,
-                updated_at=_now(),
+                updated_at=stamped,
             )
         )
         await db.commit()
+    return stamped, next_run
 
 
 async def _finish(conversation_id: str, row: ConversationContinuation, status: str) -> None:
@@ -400,13 +461,28 @@ async def _engine_loop(conversation_id: str) -> None:
         if row is None:
             return
 
-        # Pace from the previous run's START so a slow iteration doesn't
-        # stack interval + duration between runs.
-        if last_start is not None and row.interval_seconds:
-            remain = row.interval_seconds - (time.monotonic() - last_start)
-            if remain > 0:
-                await _sleep_interval(conversation_id, remain)
-                continue  # re-read row: stop() may have landed during sleep
+        # Done? Check BEFORE pacing so a finished loop never sleeps out an
+        # interval (or the auto-mode fallback) it will not use.
+        if row.iterations_done >= row.max_iterations:
+            status = "completed" if row.kind == "goal" else "stopped"
+            await _finish(conversation_id, row, status)
+            return
+
+        # Loop pacing — goal iterations fire back-to-back (keep advancing);
+        # loops wait for their next slot:
+        #   1. next_run_at set → sleep until it. Fixed intervals stamp it at
+        #      the bump (start + interval = pacing from run START); auto mode
+        #      gets it from the model's schedule_loop_next (loop_pace event).
+        #   2. auto mode with no pace pick → bounded fallback wait.
+        if row.kind == "loop":
+            if row.next_run_at is not None:
+                remain = (row.next_run_at - _now()).total_seconds()
+                if remain > 0:
+                    await _sleep_interval(conversation_id, remain)
+                    continue  # re-read row: stop() may have landed during sleep
+            elif row.interval_seconds is None and last_start is not None:
+                # Previous iteration never called schedule_loop_next.
+                await _sleep_interval(conversation_id, AUTO_FALLBACK_SECONDS)
 
         if not await _wait_idle(conversation_id):
             return
@@ -443,8 +519,10 @@ async def _engine_loop(conversation_id: str) -> None:
         sem = agent_turn_slot_guard()
         await sem.acquire()
         try:
-            await _bump_iteration(row.continuation_id, n, interval)
+            stamped, next_run = await _bump_iteration(row.continuation_id, n, interval)
             row.iterations_done = n
+            row.last_run_at = stamped
+            row.next_run_at = next_run
             last_start = time.monotonic()
             await _broadcast(conversation_id, row)
 
@@ -453,7 +531,10 @@ async def _engine_loop(conversation_id: str) -> None:
             await run_turn(
                 conversation_id,
                 ws=SimpleNamespace(app=_app),
-                msg={"content": prompt},
+                # _continuation marks this as an engine iteration: agent_turn
+                # injects the self-paced loop block only for these, never for
+                # a user's own message while a loop idles between runs.
+                msg={"content": prompt, "_continuation": True},
                 user_id=user_id,
                 interactive=False,
                 actor_user_id=user_id,

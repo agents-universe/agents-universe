@@ -385,7 +385,7 @@ export default {
   },
   slashCommands: {
     plan: 'Create a plan',
-    loop: 'Loop: /loop 5m <prompt> — repeat on an interval',
+    loop: 'Loop: /loop 5m <prompt> — repeat (omit interval to self-pace)',
     goal: 'Goal: /goal <text> — keep working until achieved',
     review: 'Review code',
     summarize: 'Summarize',
@@ -530,6 +530,12 @@ export default {
     goalLabel: 'Goal',
     barLoop: 'Loop running · iteration {n}/{max}',
     barGoal: 'Advancing goal · step {n}/{max}',
+    noticeLoopStarted: 'Loop started · {pace} · up to {max} iterations: {prompt}',
+    noticeGoalStarted: 'Goal set · up to {max} steps: {prompt}',
+    noticeLoopStopped: 'Loop stopped after {n} iteration(s)',
+    noticeGoalStopped: 'Goal stopped at step {n}',
+    noticeGoalCompleted: 'Goal achieved at step {n}',
+    noticeFailed: 'Auto-advance failed after {n} iteration(s) — stopped',
   },
   emptyProject: {
     tagline: 'Agents Universe — Agents as a Service',

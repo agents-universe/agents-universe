@@ -395,7 +395,8 @@ export type ContinuationKind = 'loop' | 'goal'
 export type ContinuationStatus = 'active' | 'stopped' | 'completed' | 'failed'
 
 /** Row shape of GET /conversations/{id}/continuation and the loop_status /
- *  goal_status WS frames (the frame additionally carries `type`). */
+ *  goal_status WS frames (the frame additionally carries `type`; `started`
+ *  is true only on the start frame that should echo into the chat). */
 export interface ContinuationState {
   kind: ContinuationKind
   status: ContinuationStatus
@@ -405,6 +406,18 @@ export interface ContinuationState {
   iterations_done: number
   last_run_at: string | null
   next_run_at: string | null
+  /** True only on the /loop|/goal start frame — drives the chat echo. */
+  started?: boolean
+}
+
+/** Ephemeral chat line confirming a loop/goal start or terminal state.
+ *  Client-only (never persisted) — the panel/status bar stay authoritative
+ *  across reloads. */
+export interface ContinuationNotice {
+  id: string
+  kind: ContinuationKind
+  action: 'started' | 'stopped' | 'completed' | 'failed'
+  text: string
 }
 
 // ── Running-turn counts (sidebar badges) ─────────────────────────────────────

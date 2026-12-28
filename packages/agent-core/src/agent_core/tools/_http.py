@@ -77,6 +77,44 @@ def page_id_problem(page_id: object) -> str | None:
     return None
 
 
+# GitHub path components: owner/repo pairs and single segments (owner, repo
+# name, sha/branch ref). Dot-only segments are the traversal payload —
+# httpx resolves ``.``/``..`` against the RFC 3986 path-merge rules.
+_GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+_URL_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def url_segment_problem(value: object) -> str | None:
+    """Why *value* cannot be one GitHub URL path segment, or None.
+
+    Single segments cannot carry a slash, so the only traversal left is a
+    dot-only segment (``..`` climbs out of ``/repos/{owner}/{repo}/...``
+    and httpx normalizes it before the request is sent). The charset also
+    excludes ``?``/``#``/``%`` (query, fragment, percent-encoding).
+    """
+    if not isinstance(value, str) or not _URL_SEGMENT_RE.fullmatch(value):
+        return "contains characters that are not allowed in a URL path segment"
+    if value in (".", ".."):
+        return "must not be a relative path segment"
+    return None
+
+
+def github_repo_problem(repo: object) -> str | None:
+    """Why *repo* cannot be interpolated as ``owner/repo``, or None.
+
+    Exactly one slash, each side a valid segment (see
+    :func:`url_segment_problem`) — ``../..``, ``a/b/c`` and ``a?b`` all
+    fail closed. Covers both the ``repository`` tool parameter and the
+    repo pair regex-extracted from a PR URL.
+    """
+    if not isinstance(repo, str) or not _GITHUB_REPO_RE.fullmatch(repo):
+        return "must look like owner/repo"
+    owner, name = repo.split("/", 1)
+    if owner in (".", "..") or name in (".", ".."):
+        return "must look like owner/repo"
+    return None
+
+
 def redact_secret(text: str, secret: str | None) -> str:
     """Replace *secret* in *text* with ``[REDACTED]``.
 

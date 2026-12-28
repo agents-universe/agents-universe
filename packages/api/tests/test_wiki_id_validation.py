@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from api.services.confluence_client import ConfluenceClient
+from api.services.git_client import GitClient
 from api.services.jira_client import JiraClient
 
 
@@ -72,3 +73,28 @@ async def test_confluence_service_client_rejects_bad_ids():
         await client.get_page_tree("1 OR title ~ \"x\"")
     with pytest.raises(ValueError, match="root_page_id"):
         await client.get_page_tree("..")
+
+
+# ── Git client (owner/repo/sha segments) ────────────────────────────────────
+
+
+def test_git_client_rejects_traversal_segments():
+    client = GitClient(token="tok", base_url="https://ghe.example.com")
+    with pytest.raises(ValueError, match="owner"):
+        client._repo_path("..", "repo")
+    with pytest.raises(ValueError, match="repo"):
+        client._repo_path("owner", "..")
+    with pytest.raises(ValueError, match="owner"):
+        client._repo_path("a/b", "repo")  # slash smuggled into one segment
+    with pytest.raises(ValueError, match="sha"):
+        client._validate_sha("../status")
+    with pytest.raises(ValueError, match="sha"):
+        client._validate_sha("x?y")
+
+
+def test_git_client_builds_clean_repo_paths():
+    client = GitClient(token="tok", base_url="https://ghe.example.com")
+    assert client._repo_path("owner", "repo").endswith("/repos/owner/repo")
+    # .github-style names are legitimate and must pass.
+    assert client._repo_path(".github", ".github").endswith("/repos/.github/.github")
+    assert client._validate_sha("abc1234") == "abc1234"

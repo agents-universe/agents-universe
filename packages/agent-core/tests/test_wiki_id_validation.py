@@ -9,6 +9,8 @@ tools/_http.py fail closed; every client that interpolates must call them.
 """
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, patch
+
 import httpx
 import pytest
 
@@ -154,3 +156,81 @@ async def test_confluence_get_page_tree_rejects_cql_fragment():
         await client.get_page_tree("1 OR title ~ \"x\"")
     with pytest.raises(ValueError, match="root_page_id"):
         await client.get_page_tree("../../myself")
+
+
+# ── GitHub repo/ref shapes ──────────────────────────────────────────────────
+
+
+def test_github_repo_problem_shapes():
+    from agent_core.tools._http import github_repo_problem
+
+    assert github_repo_problem("owner/repo") is None
+    assert github_repo_problem(".github/.github") is None  # real dot-repos
+    assert github_repo_problem("../..") is not None        # traversal pair
+    assert github_repo_problem("../evil") is not None
+    assert github_repo_problem("a/../b") is not None       # two slashes
+    assert github_repo_problem("a/b/c") is not None
+    assert github_repo_problem("a?b/c") is not None
+    assert github_repo_problem("repo-only") is not None    # no slash
+    assert github_repo_problem("") is not None
+    assert github_repo_problem(123) is not None
+
+
+def test_url_segment_problem_shapes():
+    from agent_core.tools._http import url_segment_problem
+
+    assert url_segment_problem("main") is None
+    assert url_segment_problem("abc123") is None
+    assert url_segment_problem(".github") is None          # dot-repo name
+    assert url_segment_problem("..") is not None           # climbs a level
+    assert url_segment_problem(".") is not None
+    assert url_segment_problem("a/b") is not None
+    assert url_segment_problem("x?y") is not None
+    assert url_segment_problem("sha value") is not None
+    assert url_segment_problem(b"raw") is not None
+
+
+def test_resolve_pr_validates_repo_and_coerces_number():
+    from agent_core.tools.github import GitHubTool
+
+    tool = GitHubTool()
+    # Clean params: number arrives as an LLM string but is coerced.
+    assert tool._resolve_pr({"repository": "team/svc", "number": "42"}) == ("team/svc", 42)
+    # Traversal repository rejected.
+    with pytest.raises(ValueError, match="repository"):
+        tool._resolve_pr({"repository": "../../user", "number": "1"})
+    # Non-numeric number rejected (it used to reach /pulls/{number}/ raw).
+    with pytest.raises(ValueError, match="number"):
+        tool._resolve_pr({"repository": "team/svc", "number": "../../x"})
+    with pytest.raises(ValueError, match="number"):
+        tool._resolve_pr({"repository": "team/svc", "number": 0})
+    # URL branch: the repo pair regex admits ../evil — validation must not.
+    with pytest.raises(ValueError, match="repository"):
+        tool._resolve_pr({"url": "https://ghe.example/repos/../evil/pull/1"})
+    # Clean URL extracts as before.
+    assert tool._resolve_pr({"url": "https://ghe.example/team/svc/pull/7"}) == ("team/svc", 7)
+
+
+@pytest.mark.asyncio
+async def test_github_execute_rejects_traversal_before_transport():
+    from agent_core.tools.github import GitHubTool
+
+    from test_github import _FakeCtx, _fake_get_token
+
+    http = AsyncMock()
+    ctx = _FakeCtx(http)
+    with patch("agent_core.tools.github.get_token", _fake_get_token):
+        result = await GitHubTool().execute(
+            {"operation": "fork", "repository": "../../user"}, ctx
+        )
+    assert "repository" in result["error"]
+    http.post.assert_not_called()
+    http.get.assert_not_called()
+
+    with patch("agent_core.tools.github.get_token", _fake_get_token):
+        result = await GitHubTool().execute(
+            {"operation": "get_commit_checks", "repository": "team/svc",
+             "sha": "../../user"}, ctx
+        )
+    assert "sha" in result["error"]
+    http.get.assert_not_called()

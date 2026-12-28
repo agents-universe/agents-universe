@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from agent_core.tools._http import url_segment_problem
+
 from api.config import get_settings
 
 
@@ -49,6 +51,26 @@ class GitClient:
             "Accept": "application/vnd.github.v3+json",
         }
 
+    def _repo_path(self, owner: str, repo: str) -> str:
+        """Validated ``.../repos/{owner}/{repo}`` — the only way the pair
+        enters a URL. Path params arrive as single segments after routing,
+        but a decoded ``..`` still normalizes one level up inside httpx and
+        ``?``/``#`` still rewrite the request; fail closed (callers turn
+        ValueError into their own error surface)."""
+        problem = url_segment_problem(owner)
+        if problem:
+            raise ValueError(f"owner {problem}")
+        problem = url_segment_problem(repo)
+        if problem:
+            raise ValueError(f"repo {problem}")
+        return f"{self.api_url}/repos/{owner}/{repo}"
+
+    def _validate_sha(self, sha: str) -> str:
+        problem = url_segment_problem(sha)
+        if problem:
+            raise ValueError(f"sha {problem}")
+        return sha
+
     async def get_user(self) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(f"{self.api_url}/user", headers=self._headers)
@@ -82,7 +104,7 @@ class GitClient:
             for page in range(1, max_pages + 1):
                 params["page"] = page
                 resp = await client.get(
-                    f"{self.api_url}/repos/{owner}/{repo}/pulls",
+                    self._repo_path(owner, repo) + "/pulls",
                     headers=self._headers,
                     params=params,
                 )
@@ -105,7 +127,7 @@ class GitClient:
     async def get_pr(self, owner: str, repo: str, number: int) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.api_url}/repos/{owner}/{repo}/pulls/{number}",
+                self._repo_path(owner, repo) + f"/pulls/{number}",
                 headers=self._headers,
             )
             resp.raise_for_status()
@@ -114,7 +136,7 @@ class GitClient:
     async def get_pr_files(self, owner: str, repo: str, number: int) -> list[dict]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.api_url}/repos/{owner}/{repo}/pulls/{number}/files",
+                self._repo_path(owner, repo) + f"/pulls/{number}/files",
                 headers=self._headers,
                 params={"per_page": 100},
             )
@@ -124,7 +146,7 @@ class GitClient:
     async def get_pr_commits(self, owner: str, repo: str, number: int) -> list[dict]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.api_url}/repos/{owner}/{repo}/pulls/{number}/commits",
+                self._repo_path(owner, repo) + f"/pulls/{number}/commits",
                 headers=self._headers,
                 params={"per_page": 100},
             )
@@ -134,7 +156,7 @@ class GitClient:
     async def get_commit_status(self, owner: str, repo: str, sha: str) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.api_url}/repos/{owner}/{repo}/commits/{sha}/status",
+                self._repo_path(owner, repo) + f"/commits/{self._validate_sha(sha)}/status",
                 headers=self._headers,
             )
             resp.raise_for_status()
@@ -143,7 +165,7 @@ class GitClient:
     async def get_check_runs(self, owner: str, repo: str, sha: str) -> list[dict]:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.get(
-                f"{self.api_url}/repos/{owner}/{repo}/commits/{sha}/check-runs",
+                self._repo_path(owner, repo) + f"/commits/{self._validate_sha(sha)}/check-runs",
                 headers=self._headers,
                 params={"per_page": 100},
             )
@@ -153,7 +175,7 @@ class GitClient:
     async def approve_pr(self, owner: str, repo: str, number: int, body: str = "LGTM") -> dict:
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.post(
-                f"{self.api_url}/repos/{owner}/{repo}/pulls/{number}/reviews",
+                self._repo_path(owner, repo) + f"/pulls/{number}/reviews",
                 headers=self._headers,
                 json={"event": "APPROVE", "body": body},
             )
@@ -177,7 +199,7 @@ class GitClient:
 
         async with httpx.AsyncClient(timeout=self.timeout, verify=self.ssl_verify) as client:
             resp = await client.put(
-                f"{self.api_url}/repos/{owner}/{repo}/pulls/{number}/merge",
+                self._repo_path(owner, repo) + f"/pulls/{number}/merge",
                 headers=self._headers,
                 json=payload,
             )

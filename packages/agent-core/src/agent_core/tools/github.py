@@ -11,7 +11,12 @@ import httpx
 
 from .base import Tool, ToolContext
 from ._auth import ToolAuthError, get_token
-from ._http import _header_value_problem, ensure_http_client
+from ._http import (
+    _header_value_problem,
+    ensure_http_client,
+    github_repo_problem,
+    url_segment_problem,
+)
 from .shell import redact_secrets
 
 _log = logging.getLogger(__name__)
@@ -157,6 +162,20 @@ class GitHubTool(Tool):
         api_url = f"{base_url}{api_path}"
         http = ensure_http_client(context, target_url=base_url)
         headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+
+        # repository/sha enter URL paths (repos/{repository}/...,
+        # commits/{sha}/...) — an unvalidated value can carry ../ (httpx
+        # normalizes dot segments), turning a read into an arbitrary-path
+        # request with the Git token. Falsy values are left to each op's
+        # own "required" message (list_prs with all_repos sends neither).
+        if params.get("repository"):
+            problem = github_repo_problem(params.get("repository"))
+            if problem:
+                return {"error": f"repository {problem}"}
+        if params.get("sha"):
+            problem = url_segment_problem(params.get("sha"))
+            if problem:
+                return {"error": f"sha {problem}"}
 
         try:
             handler = getattr(self, f"_op_{operation}", None)
@@ -709,7 +728,28 @@ class GitHubTool(Tool):
             if not m:
                 m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/(\d+)", params["url"])
             if m:
-                return m.group(1), int(m.group(2))
+                # The repo pair is [^/]+/[^/]+ — it still admits ../.., and
+                # the extracted pair is what lands in /repos/{pair}/... .
+                repo = m.group(1)
+                problem = github_repo_problem(repo)
+                if problem:
+                    raise ValueError(f"repository {problem}")
+                return repo, int(m.group(2))
         repo = params.get("repository", "")
+        if repo:
+            problem = github_repo_problem(repo)
+            if problem:
+                raise ValueError(f"repository {problem}")
         number = params.get("number")
+        if number is not None:
+            # The type hint is not enforcement: approve/merge/comment used to
+            # interpolate the raw param into /pulls/{number}/... .
+            try:
+                number = int(number)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "number must be a positive integer PR number"
+                ) from None
+            if number < 1:
+                raise ValueError("number must be a positive integer PR number")
         return repo, number

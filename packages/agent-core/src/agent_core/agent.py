@@ -306,6 +306,7 @@ class Agent:
         pending_task_context: str = "",
         personal_memory_context: str = "",
         active_plan_context: str = "",
+        active_goal_context: str = "",
         workflow_registry: Any = None,
         tier_map: dict[str, str] | None = None,  # {complexity tier: config_id}, auto-route mode
     ) -> None:
@@ -321,10 +322,20 @@ class Agent:
         self._pending_task_context = pending_task_context
         self._personal_memory_context = personal_memory_context
         self._active_plan_context = active_plan_context
+        self._active_goal_context = active_goal_context
         # Filter out MCP markers (mcp / mcp:<slug>) - they are resolved into
         # dynamic tool instances by attach_mcp_tools() before run().
         static_tool_names = [t for t in config.tools if not t.startswith("mcp")]
         self._tools = build_tool_registry(static_tool_names)
+        # mark_goal_complete is framework-level behavior for an ACTIVE goal
+        # (the API injects active_goal_context only while one runs) — forced
+        # in regardless of the agent's tools: allowlist, same contract as
+        # plan_task. Injected before the register loop below so the tool
+        # context sees it.
+        if active_goal_context:
+            from .tools.goal import MarkGoalCompleteTool
+
+            self._tools["mark_goal_complete"] = MarkGoalCompleteTool()
         self._turn = 0
         self._current_task_id: str | None = None
         self._prompt_dirty = False
@@ -1024,6 +1035,9 @@ class Agent:
 
         if self._active_plan_context:
             parts.append(f"\n{self._active_plan_context}")
+
+        if self._active_goal_context:
+            parts.append(f"\n{self._active_goal_context}")
 
         if self._pending_task_context:
             parts.append(f"\n{self._pending_task_context}")

@@ -112,6 +112,9 @@
       />
     </div>
 
+    <!-- /loop and /goal status bar — active continuation + stop -->
+    <ContinuationBar />
+
     <!-- Composer -->
     <Composer
       ref="composerRef"
@@ -152,6 +155,7 @@ import ThinkingBlock from './ThinkingBlock.vue'
 import ToolCallCard from './ToolCallCard.vue'
 import TaskPlanCard from './TaskPlanCard.vue'
 import SelectionDialog from './SelectionDialog.vue'
+import ContinuationBar from './ContinuationBar.vue'
 import Composer from './composer/Composer.vue'
 import AgentCapabilitiesCard from './AgentCapabilitiesCard.vue'
 import RunNotice from './RunNotice.vue'

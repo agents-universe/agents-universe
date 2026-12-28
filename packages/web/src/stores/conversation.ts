@@ -13,6 +13,7 @@ import type {
   DbTask,
   ConversationRun,
   TurnPhase,
+  ContinuationState,
 } from '@/types'
 
 /**
@@ -96,6 +97,10 @@ interface ConversationRuntime {
   /** Durable status of the most recent agent turn (from /runs/latest).
    *  Null until the server responds; cleared when a new turn starts. */
   lastRun: ConversationRun | null
+  /** Active-or-latest /loop or /goal continuation (loop_status / goal_status
+   *  events + GET .../continuation). One slot per conversation — starting
+   *  one kind stops the other server-side. */
+  continuation: ContinuationState | null
 }
 
 function createRuntime(): ConversationRuntime {
@@ -128,6 +133,7 @@ function createRuntime(): ConversationRuntime {
     pendingInjected: [],
     abortSnapshotted: false,
     lastRun: null,
+    continuation: null,
   }
 }
 
@@ -194,6 +200,7 @@ export const useConversationStore = defineStore('conversation', () => {
   const contextWindow = computed(() => activeRuntime.value?.contextWindow ?? null)
   const contextUsage = computed(() => activeRuntime.value?.contextUsage ?? null)
   const tasks = computed(() => activeRuntime.value?.tasks ?? [])
+  const continuation = computed(() => activeRuntime.value?.continuation ?? null)
   const loadedKnowledge = computed(() => activeRuntime.value?.loadedKnowledge ?? [])
   const activeToolCalls = computed(() => activeRuntime.value?.activeToolCalls ?? [])
   const streamingImages = computed(() => activeRuntime.value?.streamingImages ?? [])
@@ -1123,6 +1130,32 @@ export const useConversationStore = defineStore('conversation', () => {
     rt.tasks = mapDbTasks(list as DbTask[])
   }
 
+  /** Apply a loop_status / goal_status frame or a GET .../continuation row.
+   *  null clears (a reload found no continuation); the mark_goal_complete
+   *  tool frame carries only `status` (+ summary) — merge it into the known
+   *  row instead of wiping prompt/counts. */
+  function setContinuation(raw: unknown, targetId?: string) {
+    const id = targetId ?? activeId.value
+    if (!id) return
+    const rt = ensureRuntime(id)
+    if (raw === null || raw === undefined) {
+      rt.continuation = null
+      return
+    }
+    if (typeof raw !== 'object') return
+    const patch = { ...(raw as Partial<ContinuationState> & { type?: string; summary?: string }) }
+    delete patch.type
+    delete patch.summary
+    const prev = rt.continuation
+    if (prev && (patch.prompt === undefined || patch.kind === undefined)) {
+      rt.continuation = { ...prev, ...patch, kind: prev.kind } as ContinuationState
+    } else if (patch.kind !== undefined) {
+      rt.continuation = patch as ContinuationState
+    }
+    // Partial frame (no kind) with no prior row — nothing to anchor to;
+    // the next full frame or the GET restore supplies the whole row.
+  }
+
   function updateTask(id: string, updates: Partial<AgentTask>, targetId?: string) {
     const rt = ensureRuntime(targetId ?? activeId.value!)
     const idx = rt.tasks.findIndex((t) => t.id === id)
@@ -1435,6 +1468,8 @@ export const useConversationStore = defineStore('conversation', () => {
     setContextUsage,
     setTasks,
     updateTask,
+    setContinuation,
+    continuation,
     setLoadedKnowledge,
     addToolCall,
     upgradeToolCall,

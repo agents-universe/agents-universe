@@ -135,3 +135,41 @@ class AgentTask(Base):
         back_populates="subtasks",
         remote_side=[task_id],
     )
+
+
+class ConversationContinuation(Base):
+    """In-conversation auto-continuation driven by /loop or /goal.
+
+    One row per conversation is ever active (starting one kind stops the
+    other) — the in-process engine (services/continuation.py) keys its
+    asyncio task off conversation_id and treats any non-'active' status as
+    its stop signal. Like the cron scheduler this assumes a single replica.
+    """
+
+    __tablename__ = "conversation_continuations"
+    __table_args__ = (
+        # The engine's per-conversation row lookup (active row or the
+        # status query behind GET /conversations/{id}/continuation).
+        Index("ix_conversation_continuations_conv_status", "conversation_id", "status"),
+    )
+
+    continuation_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=_new_uuid
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("conversations.conversation_id"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # loop|goal
+    # Loop: the prompt re-fed each iteration. Goal: the goal text itself.
+    prompt: Mapped[str] = mapped_column(UnicodeText, nullable=False)
+    # None = auto pacing (re-fire as soon as the previous turn finishes).
+    interval_seconds: Mapped[int | None] = mapped_column(Integer)
+    max_iterations: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    iterations_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # active|stopped|completed|failed — anything but 'active' stops the engine.
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    last_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    next_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now_utc)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

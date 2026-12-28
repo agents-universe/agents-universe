@@ -443,14 +443,16 @@ export function useWebSocket(conversationId: Ref<string | null>) {
 
   async function _reloadHistory(id: string) {
     try {
-      const [messages, tasks, latestRun] = await Promise.all([
+      const [messages, tasks, latestRun, continuation] = await Promise.all([
         conversationsApi.getMessages(id),
         conversationsApi.getTasks(id),
         conversationsApi.getLatestRun(id),
+        conversationsApi.getContinuation(id),
       ])
       conv.loadHistory(messages, id)
       conv.setTasks(tasks, id)
       conv.setLastRun(latestRun, id)
+      conv.setContinuation(continuation, id)
     } catch {
       // A later reconnect or manual refresh can recover the persisted history.
     }
@@ -708,6 +710,12 @@ export function useWebSocket(conversationId: Ref<string | null>) {
         break
       case 'task_skipped':
         conv.updateTask(msg.task_id as string, { status: 'skipped', error: msg.error as string | undefined }, convId)
+        break
+      case 'loop_status':
+      case 'goal_status':
+        // Full row from the engine / command ack, or the mark_goal_complete
+        // tool's partial {status} — the store merges partials.
+        conv.setContinuation(msg, convId)
         break
       case 'tool_call_preparing':
         conv.addToolCall({

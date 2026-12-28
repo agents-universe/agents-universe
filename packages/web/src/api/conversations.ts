@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { CompressResult, ConversationItem, ConversationRun, DbMessage, DbTask, RunningCounts } from '@/types'
+import type { CompressResult, ContinuationKind, ContinuationState, ConversationItem, ConversationRun, DbMessage, DbTask, RunningCounts } from '@/types'
 
 const enc = encodeURIComponent
 
@@ -31,6 +31,17 @@ export const conversationsApi = {
 
   getLatestRun: (conversationId: string) =>
     apiFetch<ConversationRun | null>(`/api/conversations/${enc(conversationId)}/runs/latest`),
+
+  getContinuation: (conversationId: string) =>
+    apiFetch<ContinuationState | null>(`/api/conversations/${enc(conversationId)}/continuation`),
+
+  /** Panel stop button — flips the row; the engine exits at its checkpoint
+   *  and a loop_status / goal_status broadcast updates every open tab. */
+  stopContinuation: (conversationId: string, kind: ContinuationKind) =>
+    apiFetch<ContinuationState>(
+      `/api/conversations/${enc(conversationId)}/continuation/stop?kind=${enc(kind)}`,
+      { method: 'POST' },
+    ),
 
   delete: (conversationId: string) =>
     apiFetch<void>(`/api/conversations/${enc(conversationId)}`, { method: 'DELETE' }),

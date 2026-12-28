@@ -257,6 +257,9 @@ class ConversationSession:
                     "file_output",
                     "user_selection_cancelled",
                     "thinking_delta",
+                    # Terminal goal state from mark_goal_complete — losing it
+                    # would leave the continuation engine re-firing forever.
+                    "goal_status",
                 ):
                     kept.append(ev)
             # Leave one slot for the sentinel below so forward_events() can

@@ -415,6 +415,15 @@ async def delete_conversation(
     # and its reply would land in a conversation deleted moments later —
     # visible to nobody but the tokens were spent.
     await db.commit()
+    # A /loop or /goal engine keyed to this conversation would otherwise keep
+    # re-reading its row (the engine's load joins on status='active' and
+    # exits, but the row itself would linger 'active' forever).
+    try:
+        from api.services.continuation import stop_all
+
+        await stop_all(conversation_id)
+    except Exception:
+        pass  # deletion must not fail on continuation cleanup
     # The claim is in-memory, so neither the advisory check nor the UPDATE's
     # status predicate could see a turn that claimed while this request was
     # in flight — and run_turn reads status='active' in its own session
@@ -591,6 +600,54 @@ async def list_task_events(
         "next_cursor": rows[-1].sequence if has_more and rows else None,
         "has_more": has_more,
     }
+
+
+@router.get("/conversations/{conversation_id}/continuation")
+async def get_continuation(
+    conversation_id: str,
+    db: AsyncSession = Depends(get_db),
+    conversation: Conversation = Depends(authorize_conversation),
+):
+    """Latest /loop or /goal continuation row (any status), or null.
+
+    Powers the plan panel's restore path — WS ``loop_status`` /
+    ``goal_status`` events keep it fresh while a tab is open.
+    """
+    from api.services.continuation import get_status
+
+    return await get_status(conversation_id)
+
+
+@router.post("/conversations/{conversation_id}/continuation/stop")
+async def stop_continuation(
+    conversation_id: str,
+    kind: str = "loop",
+    db: AsyncSession = Depends(get_db),
+    conversation: Conversation = Depends(authorize_conversation),
+):
+    """Stop the conversation's active continuation (panel stop button)."""
+    from api.services.continuation import get_status, stop
+
+    if kind not in ("loop", "goal"):
+        raise api_error(400, "INVALID_KIND", "kind must be 'loop' or 'goal'")
+    payload = await stop(conversation_id, kind)
+    if payload is None:
+        # Nothing active — answer with the latest row (or an empty stopped
+        # stub) so the client can settle its panel without a refetch.
+        payload = await get_status(conversation_id)
+        if payload is None or payload.get("kind") != kind:
+            payload = {
+                "type": "loop_status" if kind == "loop" else "goal_status",
+                "kind": kind,
+                "status": "stopped",
+                "prompt": "",
+                "interval_seconds": None,
+                "max_iterations": 0,
+                "iterations_done": 0,
+                "last_run_at": None,
+                "next_run_at": None,
+            }
+    return payload
 
 
 @router.get("/conversations/{conversation_id}/token-usage")

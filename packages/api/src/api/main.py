@@ -227,6 +227,16 @@ async def lifespan(app: FastAPI):
     from .services.scheduler import start_scheduler, stop_scheduler
     scheduler_task = start_scheduler(app)
 
+    # /loop and /goal continuations: the engine reads the same registries off
+    # ws.app.state, and rows left 'active' by a restart re-spawn here.
+    from .services.continuation import configure as _continuation_configure
+    from .services.continuation import resume_active as _continuation_resume
+    _continuation_configure(app)
+    try:
+        await _continuation_resume()
+    except Exception:
+        log.exception("Conversation continuation resume failed")
+
     yield
     await stop_scheduler(scheduler_task)
     await close_redis()

@@ -3,7 +3,7 @@ from ..database import Base
 from .agent import Agent
 from .channel_app import ChannelApp
 from .channel_binding import ChannelBinding
-from .conversation import AgentTask, Conversation, Message
+from .conversation import AgentTask, Conversation, ConversationContinuation, Message
 from .email_server import EmailServer
 from .conversation_run import ConversationRun
 from .knowledge import KnowledgeLoadEvent, KnowledgeMetadata, KnowledgeVersion
@@ -28,6 +28,7 @@ __all__ = [
     "TaskEvent",
     "Agent",
     "Conversation", "Message", "AgentTask", "ConversationRun",
+    "ConversationContinuation",
     "KnowledgeMetadata", "KnowledgeVersion", "KnowledgeLoadEvent",
     "PersonalMemory", "EpisodicMemory",
     "MCPServer",

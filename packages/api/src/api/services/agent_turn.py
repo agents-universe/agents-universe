@@ -578,6 +578,14 @@ async def run_turn(
             # Load active task plan for this conversation
             active_plan_ctx = await _load_active_task_plan(db, conversation_id)
 
+            # Active /goal continuation (if any) — a nested turn must not see
+            # it: the child could call mark_goal_complete against the parent's
+            # goal, and its event would be dropped by the delegation filter
+            # anyway (silently "completing" from the model's point of view).
+            active_goal_ctx = ""
+            if not nested:
+                active_goal_ctx = await _load_active_goal(db, conversation_id)
+
             # Scan pending task temp files and append as context
             pending_files_content = await _scan_pending_task_files(
                 db, conversation_id, project_id, fs_path
@@ -709,6 +717,7 @@ async def run_turn(
                 pending_task_context=pending_files_content,
                 personal_memory_context=personal_memory_ctx,
                 active_plan_context=active_plan_ctx,
+                active_goal_context=active_goal_ctx,
                 workflow_registry=workflow_registry,
                 # Plan subtasks route by their estimated_complexity only in
                 # auto mode; explicit selections keep the session provider.
@@ -1257,6 +1266,14 @@ async def run_turn(
                                 # stale-task sweep would flip the completed
                                 # row to failed (notin_ mismatch).
                                 _terminal_task_ids.add(_norm_task_id(event.data.get("task_id")))
+                        elif event.type == "goal_status" and not nested:
+                            # mark_goal_complete (agent-core tools/goal.py)
+                            # flipped the goal — stop the continuation engine's
+                            # next checkpoint from re-firing. The frame itself
+                            # already went out via the generic forward above.
+                            if event.data.get("status") == "completed":
+                                from api.services.continuation import complete_goal
+                                await complete_goal(conversation_id)
                     except asyncio.CancelledError:
                         # CancelledError is a BaseException — it must be surfaced
                         # (the previous silent catchless unwind dropped the
@@ -1895,6 +1912,14 @@ async def run_turn(
         # while the parent is still mid-flight.
         if not nested:
             manager.release_turn(conversation_id)
+            # Wake a continuation engine parked on this conversation's idle
+            # wait — the claim it was waiting out is gone. Best-effort: a
+            # failure here must not affect turn teardown.
+            try:
+                from api.services.continuation import notify_turn_end
+                notify_turn_end(conversation_id)
+            except Exception:
+                _log.debug("notify_turn_end failed for %s", conversation_id, exc_info=True)
         # provider.close() is the only remaining await: keep it last so a
         # cancellation landing here cannot skip the cleanup above.
         _agent = locals().get("agent")
@@ -2323,6 +2348,38 @@ async def _load_active_task_plan(db, conversation_id: str) -> str:
             detail = f" - {task.error_message[:200]}"
         lines.append(f"[{icon}] {task.sequence_num}. {task.title}{suffix}{detail}")
     return "\n".join(lines)
+
+
+async def _load_active_goal(db, conversation_id: str) -> str:
+    """Format the conversation's active /goal as a system-prompt block.
+
+    Empty string when no goal runs — the block also tells the model the
+    ``mark_goal_complete`` tool exists only while a goal is active (the tool
+    itself is injected by Agent for the same condition).
+    """
+    from sqlalchemy import select
+    from api.models.conversation import ConversationContinuation
+
+    result = await db.execute(
+        select(ConversationContinuation).where(
+            ConversationContinuation.conversation_id == conversation_id,
+            ConversationContinuation.kind == "goal",
+            ConversationContinuation.status == "active",
+        )
+    )
+    row = result.scalars().first()
+    if row is None:
+        return ""
+    return (
+        "## Active Goal\n"
+        f"{row.prompt}\n\n"
+        "You are autonomously advancing toward this goal across turns. Each "
+        "follow-up turn asks you to check progress and take the next concrete "
+        "step — do so without waiting for further instruction. When the goal "
+        "is fully achieved, call the `mark_goal_complete` tool (do not just "
+        "say it is done). If blocked, state the blocker and keep pushing or "
+        "adjust the approach."
+    )
 
 
 def _read_task_files_sync(conv_media_path: str) -> list[str]:

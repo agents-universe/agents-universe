@@ -26,6 +26,8 @@ const { t } = useI18n()
 
 const COMMANDS = [
   { slug: 'plan', description: t('slashCommands.plan') },
+  { slug: 'loop', description: t('slashCommands.loop') },
+  { slug: 'goal', description: t('slashCommands.goal') },
   { slug: 'review', description: t('slashCommands.review') },
   { slug: 'summarize', description: t('slashCommands.summarize') },
   { slug: 'test', description: t('slashCommands.test') },

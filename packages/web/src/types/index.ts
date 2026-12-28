@@ -389,6 +389,24 @@ export interface ConversationRun {
   tokens_used: number | null
 }
 
+// ── Conversation continuations (/loop, /goal) ─────────────────────────────────
+
+export type ContinuationKind = 'loop' | 'goal'
+export type ContinuationStatus = 'active' | 'stopped' | 'completed' | 'failed'
+
+/** Row shape of GET /conversations/{id}/continuation and the loop_status /
+ *  goal_status WS frames (the frame additionally carries `type`). */
+export interface ContinuationState {
+  kind: ContinuationKind
+  status: ContinuationStatus
+  prompt: string
+  interval_seconds: number | null
+  max_iterations: number
+  iterations_done: number
+  last_run_at: string | null
+  next_run_at: string | null
+}
+
 // ── Running-turn counts (sidebar badges) ─────────────────────────────────────
 
 /** Absent key = 0. Keys present only when count ≥ 1. */

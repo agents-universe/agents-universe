@@ -4,6 +4,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..services.commands import ParsedCommand
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -198,7 +202,7 @@ async def conversation_ws(conversation_id: str, ws: WebSocket):
       token_update, turn_token_usage, image_output, stream_end, error,
       complexity_assessed, context_usage, task_plan_created, task_started,
       task_progress, task_completed, task_failed, task_plan_revised,
-      agentic_loop_completed, abort_ack
+      agentic_loop_completed, abort_ack, loop_status, goal_status
     """
     from api.config import get_settings
     from api.services.redis_client import _get_pool, get_session, renew_session_ttl
@@ -443,6 +447,21 @@ async def conversation_ws(conversation_id: str, ws: WebSocket):
                 continue
 
             if msg.get("type") == "message":
+                # /loop and /goal are conversation commands, not prompts:
+                # parsed BEFORE the claim/injection flow so a stop lands even
+                # while an engine iteration streams, and a start never spends
+                # tokens on an ack. Everything else (incl. /plan, skill
+                # /slug) passes through to the agent untouched.
+                _content = msg.get("content", "")
+                if isinstance(_content, str) and len(_content) <= 200_000:
+                    from api.services.commands import parse_command
+
+                    _cmd = parse_command(_content)
+                    if _cmd is not None:
+                        await _handle_continuation_command(
+                            conversation_id, _cmd, user_id
+                        )
+                        continue
                 # New message while an agent turn is running (local task, a
                 # background session from a previous WS connection, or a turn
                 # claimed by a racing second connection) becomes an in-flight
@@ -592,6 +611,67 @@ async def _handle_message(
     """
     from ..services.agent_turn import run_turn
     await run_turn(conversation_id, ws, msg, user_id)
+
+
+async def _handle_continuation_command(
+    conversation_id: str, cmd: "ParsedCommand", user_id: str
+) -> None:
+    """Handle /loop and /goal without spending a turn on the LLM.
+
+    Start spawns the in-process engine (its first iteration runs the prompt
+    as a headless turn); stop flips the row so the engine exits at its next
+    checkpoint; status answers with the current row. Every outcome is a
+    ``loop_status`` / ``goal_status`` broadcast — all tabs on the
+    conversation follow along without a history reload.
+    """
+    from api.services import continuation
+    from api.websocket.manager import manager
+
+    event_type = "loop_status" if cmd.kind == "loop" else "goal_status"
+
+    def _empty_status() -> dict:
+        return {
+            "type": event_type,
+            "kind": cmd.kind,
+            "status": "stopped",
+            "prompt": "",
+            "interval_seconds": None,
+            "max_iterations": 0,
+            "iterations_done": 0,
+            "last_run_at": None,
+            "next_run_at": None,
+        }
+
+    try:
+        if cmd.action == "stop":
+            # stop() broadcasts when it flipped a row; when nothing was
+            # active we still ack so the panel's stop button resolves.
+            payload = await continuation.stop(conversation_id, cmd.kind)
+            if payload is None:
+                current = await continuation.get_status(conversation_id)
+                if current is None or current.get("kind") != cmd.kind:
+                    current = _empty_status()
+                await manager.send(conversation_id, current)
+        elif cmd.action == "status":
+            payload = await continuation.get_status(conversation_id)
+            if payload is None or payload.get("kind") != cmd.kind:
+                payload = _empty_status()
+            await manager.send(conversation_id, payload)
+        else:  # start — start() broadcasts the new row itself
+            await continuation.start(conversation_id, cmd, user_id)
+    except Exception:
+        _log.warning(
+            "Continuation command failed (%s %s) for %s",
+            cmd.kind, cmd.action, conversation_id, exc_info=True,
+        )
+        try:
+            await manager.send(conversation_id, {
+                "type": "error",
+                "code": "CONTINUATION_COMMAND_FAILED",
+                "message": "Could not update the loop/goal state. Please try again.",
+            })
+        except Exception:
+            _log.debug("Failed to push command error for %s", conversation_id)
 
 
 async def _maybe_generate_episode(conversation_id: str, user_id: str) -> None:

@@ -112,7 +112,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter, useRoute } from 'vue-router'
-import { ChevronLeft, ChevronRight, Bot, Menu, PanelRight, MessageSquare, BookOpen, Brain, FolderTree, Network, Rocket, Shrink, CalendarClock, BarChart3 } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Bot, Menu, PanelRight, MessageSquare, BookOpen, Brain, FolderTree, Network, Rocket, Shrink, CalendarClock, BarChart3, ListChecks } from 'lucide-vue-next'
 import { useProjectStore } from '@/stores/project'
 import { useAgentStore } from '@/stores/agent'
 import { useConversationStore } from '@/stores/conversation'
@@ -125,6 +125,7 @@ import ContextMeter from '@/components/knowledge/ContextMeter.vue'
 import ConversationTreePanel from '@/components/conversations/ConversationTreePanel.vue'
 import KnowledgePanel from '@/components/knowledge/KnowledgePanel.vue'
 import MemoryPanel from '@/components/memory/MemoryPanel.vue'
+import PlanPanel from '@/components/plan/PlanPanel.vue'
 import { closeAllConnections } from '@/composables/useWebSocket'
 import { invalidateLatestConversation } from '@/pages/ChatPage.vue'
 import { useProjectData } from '@/composables/useProjectData'
@@ -140,7 +141,7 @@ const MOBILE_BREAKPOINT = 1024
 const leftCollapsed = ref(false)
 const rightCollapsed = ref(false)
 const isMobile = ref(false)
-const activeTab = ref<'conversations' | 'knowledge' | 'memory'>('conversations')
+const activeTab = ref<'conversations' | 'knowledge' | 'memory' | 'plan'>('conversations')
 
 /** Sync isMobile flag and auto-collapse sidebars when entering mobile. */
 function checkMobile() {
@@ -226,6 +227,7 @@ const tabs = computed(() => [
   { id: 'conversations' as const, label: t('layout.tabConversations'), icon: MessageSquare },
   { id: 'knowledge' as const, label: t('layout.tabKnowledge'), icon: BookOpen },
   { id: 'memory' as const, label: t('layout.tabMemory'), icon: Brain },
+  { id: 'plan' as const, label: t('layout.tabPlan'), icon: ListChecks },
 ])
 
 const projectStore = useProjectStore()
@@ -319,6 +321,7 @@ const panelComponent = computed(() => {
   switch (activeTab.value) {
     case 'knowledge': return KnowledgePanel
     case 'memory': return MemoryPanel
+    case 'plan': return PlanPanel
     default: return ConversationTreePanel
   }
 })
@@ -327,6 +330,7 @@ const panelProps = computed(() => {
   switch (activeTab.value) {
     case 'knowledge': return { projectId: currentProjectId.value }
     case 'memory': return {}
+    case 'plan': return {}
     default: return { projectId: currentProjectId.value, agentSlug: currentAgentSlug.value }
   }
 })

@@ -292,7 +292,7 @@ async def wecom_hook_post(
     if parsed is None:
         return PlainTextResponse("success")
     group_id, sender, content, is_mention, msg_id = parsed
-    await _dispatch(
+    resp = await _dispatch(
         request.app,
         db,
         app_row,
@@ -307,6 +307,11 @@ async def wecom_hook_post(
             group_display_name=None,
         ),
     )
+    if isinstance(resp, JSONResponse) and resp.status_code >= 400:
+        # Congestion (or any dispatch rejection): do NOT ack. WeCom stops
+        # retrying on a literal "success", so acking here would silently
+        # drop a message the pipeline never persisted.
+        return resp
     # WeCom expects a literal "success" body to stop retries.
     return PlainTextResponse("success")
 

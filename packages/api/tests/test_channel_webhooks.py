@@ -283,3 +283,76 @@ async def test_wecom_missing_encrypt_400(client, recorder):
     )
     assert resp.status_code == 400
     assert recorder == []
+
+
+# ── congestion backpressure ──────────────────────────────────────────────────
+
+
+class _BusySemaphore:
+    """Inbound path at capacity: acquire times out immediately."""
+
+    async def acquire(self):
+        raise TimeoutError
+
+    def release(self) -> None:
+        pass
+
+
+def _busy_semaphore() -> _BusySemaphore:
+    return _BusySemaphore()
+
+
+async def test_wecom_busy_dispatch_is_not_acked(client, recorder, monkeypatch):
+    """A congested inbound path must not answer 'success'.
+
+    WeCom stops retrying on a literal success body, so acking a dispatch
+    that never persisted the event would silently drop the message with
+    no platform retry.
+    """
+    _app, path_secret, aes_key, token = await _create_wecom_app(client)
+    monkeypatch.setattr(
+        "api.routers.channel_webhooks.inbound_semaphore", _busy_semaphore
+    )
+    inner = (
+        "<xml><ToUserName><![CDATA[ww1234567890abcdef]]></ToUserName>"
+        "<FromUserName><![CDATA[UserIDA]]></FromUserName>"
+        "<CreateTime>1348831860</CreateTime>"
+        "<MsgType><![CDATA[text]]></MsgType>"
+        "<Content><![CDATA[@企微机器人 你好]]></Content>"
+        "<MsgId>1234567890</MsgId>"
+        "<ChatId><![CDATA[chatid-77]]></ChatId>"
+        "<AgentID>1000002</AgentID></xml>"
+    )
+    encrypt = channel_crypto.wecom_encrypt(aes_key, inner, "ww1234567890abcdef")
+    resp = await client.post(
+        f"/api/channels/hooks/wecom/{path_secret}",
+        content=_wecom_xml(encrypt),
+        params=_wecom_query(token, aes_key, encrypt),
+        headers={"Content-Type": "application/xml"},
+    )
+    assert resp.status_code == 429
+    assert resp.text != "success"
+    assert recorder == []  # the event never reached the pipeline
+
+
+async def test_qq_busy_dispatch_returns_429(client, recorder, monkeypatch):
+    """QQ relies on a non-2xx to retry — the busy path must propagate."""
+    _app, path_secret, priv, _pub = await _create_qq_app(client)
+    monkeypatch.setattr(
+        "api.routers.channel_webhooks.inbound_semaphore", _busy_semaphore
+    )
+    payload = {
+        "t": "GROUP_AT_MESSAGE_CREATE",
+        "id": "ROBOTMSGID.busy",
+        "group_openid": "group-openid-1",
+        "content": "<@!102000000> hello",
+        "author": {"member_openid": "member-openid-9", "nickname": ""},
+    }
+    body = json.dumps(payload).encode()
+    resp = await client.post(
+        f"/api/channels/hooks/qq/{path_secret}",
+        content=body,
+        headers=_qq_headers(priv, body),
+    )
+    assert resp.status_code == 429
+    assert recorder == []

@@ -1591,3 +1591,75 @@ describe('loadHistory injection dedup vs straggler re-append', () => {
     expect(store.pendingInjected).toEqual([])
   })
 })
+
+describe('conversation store - image/file streaming draft persistence', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    // Same isolation as the runtime describe: without a fresh store the
+    // previous test's conv-a messages make loadHistory's hadLocal gate skip
+    // the draft recovery entirely.
+    localStorage.clear()
+  })
+
+  it('addStreamingImages saves a draft immediately (image-only turn)', () => {
+    // The only later _saveDraft triggers are text deltas and tool events —
+    // a refresh in the gap after image_output, before the model's next
+    // token, left the draft without the image while the server had no
+    // stream_end either: the picture vanished on reload.
+    localStorage.removeItem('agents-universe:draft:conv-a')
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+
+    store.addStreamingImages(
+      [{ id: 'img-1', url: '/api/media/p/c/x.png', alt: 'generated' }],
+      'conv-a',
+    )
+
+    const raw = localStorage.getItem('agents-universe:draft:conv-a')
+    expect(raw).not.toBeNull()
+    expect(JSON.parse(raw!).streamingImages).toHaveLength(1)
+
+    // And the saved draft restores into a recovery bubble.
+    store.loadHistory([makeDbMessage({
+      message_id: 'h1',
+      role: 'assistant',
+      content: 'persisted reply',
+      created_at: '2026-01-01T00:00:00Z',
+    })], 'conv-a')
+    const recovered = store.messages.find((m) => m.id.startsWith('recovered-'))
+    expect(recovered).toBeDefined()
+    expect(recovered!.images).toHaveLength(1)
+    expect(recovered!.images![0].id).toBe('img-1')
+    localStorage.removeItem('agents-universe:draft:conv-a')
+  })
+
+  it('restores an image-only draft without the streamingByTask key', () => {
+    // Saves before the task-streaming fix never wrote streamingByTask; the
+    // apply gate must see images itself instead of riding on that key's
+    // accidental {} truthiness — otherwise legacy image-only drafts are
+    // silently dropped (the images were never persisted server-side).
+    localStorage.setItem('agents-universe:draft:conv-a', JSON.stringify({
+      activeToolCalls: [],
+      streamingContent: '',
+      streamingImages: [{ id: 'img-9', url: '/api/media/p/c/y.png', alt: 'gen' }],
+      streamingFiles: [],
+      tasks: [],
+      savedAt: Date.now(),
+    }))
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+
+    store.loadHistory([makeDbMessage({
+      message_id: 'h1',
+      role: 'assistant',
+      content: 'persisted reply',
+      created_at: '2026-01-01T00:00:00Z',
+    })], 'conv-a')
+
+    const recovered = store.messages.find((m) => m.id.startsWith('recovered-'))
+    expect(recovered).toBeDefined()
+    expect(recovered!.images).toHaveLength(1)
+    expect(recovered!.images![0].id).toBe('img-9')
+    localStorage.removeItem('agents-universe:draft:conv-a')
+  })
+})

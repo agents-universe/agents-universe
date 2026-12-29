@@ -408,8 +408,13 @@ export const useConversationStore = defineStore('conversation', () => {
         localStorage.removeItem(`agents-universe:draft:${targetId}`)
         return
       }
+      // Mirror _saveDraft's gate exactly: images/files must count, or an
+      // image-only draft is rejected here (it only slipped through before
+      // via streamingByTask's accidental {} truthiness — a legacy save
+      // without that key restored nothing at all).
       if (!draft.activeToolCalls?.length && !draft.streamingContent
-          && !draft.streamingByTask && !draft.streamingThinking) return
+          && !draft.streamingByTask && !draft.streamingThinking
+          && !draft.streamingImages?.length && !draft.streamingFiles?.length) return
       const recovered: Message = {
         // Unique per interruption: with a fixed `recovered-{targetId}` id, a
         // SECOND interruption in the same runtime (draft re-saved, loadHistory
@@ -1005,8 +1010,14 @@ export const useConversationStore = defineStore('conversation', () => {
   }
 
   function addStreamingImages(images: ImageRecord[], targetId?: string) {
-    const rt = ensureRuntime(targetId ?? activeId.value!)
+    const id = targetId ?? activeId.value!
+    const rt = ensureRuntime(id)
     rt.streamingImages.push(...images)
+    // Persist immediately — the only later save triggers are text deltas and
+    // tool events, so a refresh in the gap after image_output (before the
+    // model's next token) left the draft without the image while the server
+    // had no stream_end to persist it either: the picture vanished.
+    _saveDraft(id)
   }
 
   // ── In-flight injection (user keeps typing while the agent runs) ──
@@ -1100,7 +1111,8 @@ export const useConversationStore = defineStore('conversation', () => {
   }
 
   function addStreamingFiles(files: AttachmentRecord[], targetId?: string) {
-    const rt = ensureRuntime(targetId ?? activeId.value!)
+    const id = targetId ?? activeId.value!
+    const rt = ensureRuntime(id)
     for (const f of files) {
       // Same name = same deliverable regenerated mid-turn; replace so the
       // chat shows one download link per file instead of one per rewrite.
@@ -1108,6 +1120,8 @@ export const useConversationStore = defineStore('conversation', () => {
       if (i >= 0) rt.streamingFiles[i] = f
       else rt.streamingFiles.push(f)
     }
+    // Same immediate-persist reason as addStreamingImages.
+    _saveDraft(id)
   }
 
   function setTokens(used: number, budget: number, targetId?: string) {

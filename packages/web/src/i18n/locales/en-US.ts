@@ -12,6 +12,7 @@ export default {
     save: 'Save',
     saving: 'Saving…',
     delete: 'Delete',
+    edit: 'Edit',
     test: 'Test',
     testing: 'Testing…',
     add: 'Add',

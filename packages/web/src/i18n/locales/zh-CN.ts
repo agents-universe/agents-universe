@@ -12,6 +12,7 @@ export default {
     save: '保存',
     saving: '保存中…',
     delete: '删除',
+    edit: '编辑',
     test: '测试',
     testing: '测试中…',
     add: '添加',

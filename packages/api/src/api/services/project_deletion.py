@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.models._compat import now_utc
 from api.models.agent import Agent
+from api.models.channel_binding import ChannelBinding
 from api.models.conversation import AgentTask, Conversation, ConversationContinuation, Message
 from api.models.conversation_run import ConversationRun
 from api.models.knowledge import KnowledgeLoadEvent, KnowledgeMetadata, KnowledgeVersion
@@ -262,6 +263,13 @@ async def delete_project(db: AsyncSession, project_id: str, owner_id: str, confi
             await db.execute(delete(ProjectSecret).where(ProjectSecret.project_id == project_id))
             await db.execute(delete(MCPServer).where(MCPServer.project_id == project_id))
             await db.execute(delete(ProjectMember).where(ProjectMember.project_id == project_id))
+            # channel_bindings.project_id is a PLAIN column (no FK — its
+            # conversation_id is deliberately FK-less too), so the FK-closure
+            # sweep above never demanded it and the rows survived deletion.
+            # The next group message then crashed in resolve_or_create with
+            # an IntegrityError inserting a conversation for the dead project
+            # — webhook 500 + endless platform retries on that group.
+            await db.execute(delete(ChannelBinding).where(ChannelBinding.project_id == project_id))
             publishes = select(AgentPublish.publish_id).where(
                 AgentPublish.project_id == project_id
             )

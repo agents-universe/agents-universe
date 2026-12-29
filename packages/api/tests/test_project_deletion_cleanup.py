@@ -173,3 +173,83 @@ async def test_startup_sweep_survives_one_failed_job(db, make_project, monkeypat
         select(Project).where(Project.project_id == pid)
     )).scalar_one()
     assert reopened.is_active is True
+
+
+@pytest.mark.asyncio
+async def test_delete_project_removes_channel_bindings(db, make_project):
+    """channel_bindings.project_id is FK-less — the row must still go.
+
+    A leftover binding makes every subsequent group message 500:
+    resolve_or_create_conversation inserts a Conversation for the deleted
+    project (FK IntegrityError) and the platform retries the webhook
+    forever.
+    """
+    from api.models.channel_app import ChannelApp
+    from api.models.channel_binding import ChannelBinding
+
+    project = await make_project("binding-cleanup")
+    pid = str(project.project_id)
+
+    app = ChannelApp(
+        user_id="test-user", platform="qq", slug="hook-1",
+        path_secret="ps-1", encrypted_credentials="enc-blob",
+    )
+    db.add(app)
+    await db.commit()
+    await db.refresh(app)
+
+    binding = ChannelBinding(
+        channel_app_id=str(app.channel_app_id),
+        user_id="test-user",
+        project_id=pid,
+        external_group_id="group-1",
+        display_name="研发一群",
+    )
+    db.add(binding)
+    await db.commit()
+
+    await delete_project(db, pid, "test-user", project.slug)
+
+    leftover = (
+        await db.execute(
+            select(ChannelBinding).where(ChannelBinding.project_id == pid)
+        )
+    ).scalar_one_or_none()
+    assert leftover is None, "channel binding must be deleted with its project"
+
+
+def test_delete_project_sweeps_every_project_id_column():
+    """FK-less project-scoped tables escape the FK-closure tripwire above.
+
+    channel_bindings.project_id is a plain String column (no ForeignKey),
+    so the closure walk never reached it and delete_project skipped the
+    table — exactly the class of miss this companion test closes: ANY
+    table carrying a project_id column must be named in the sweep, FK or
+    not.
+    """
+    import inspect
+
+    from api.database import Base
+    from api.services import project_deletion
+
+    source = inspect.getsource(project_deletion.delete_project)
+    table_to_model = {
+        mapper.local_table.name: mapper.class_.__name__
+        for mapper in Base.registry.mappers
+    }
+
+    missing = []
+    for table in Base.metadata.tables.values():
+        if table.name == "projects" or "project_id" not in table.columns:
+            continue
+        model_name = table_to_model.get(table.name)
+        if model_name is None:
+            continue
+        if model_name not in source:
+            missing.append(f"{model_name} ({table.name})")
+    assert not missing, (
+        "delete_project's sweep does not mention: "
+        + ", ".join(missing)
+        + " — delete them before the projects row (any table with a "
+        "project_id column, FK or not)"
+    )

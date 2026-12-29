@@ -1026,6 +1026,8 @@ export default {
     MODEL_ID_EMPTY: 'model_id cannot be empty.',
     MODEL_NO_SYSTEM_DEFAULT: 'No system default model configured.',
     CONTEXT_EXCEEDED: "This conversation has exceeded the model's context window. Adjust the model's context size in Settings → AI Models, then retry.",
+    MODEL_REFUSED: "The model refused to respond to this request.",
+    CONTENT_FILTERED: "The response was blocked by the content filter.",
     // Compression
     COMPRESSION_FAILED: 'Conversation compression failed.',
     COMPRESSION_TOO_SHORT: 'The conversation is too short to compress.',

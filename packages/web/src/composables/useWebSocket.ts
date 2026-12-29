@@ -613,6 +613,24 @@ export function useWebSocket(conversationId: Ref<string | null>) {
             timestamp: Date.now(),
           }, convId)
         }
+        // Refusal / content filter: the paired session events (refusal,
+        // content_filtered) reach the client but have no handler, and with
+        // empty content the else-branch above settles streaming without any
+        // message — the turn vanishes live until a reload surfaces the
+        // failed run row. Same always-attach pattern as the context-overflow
+        // hint: an error bubble lands after whatever partial text streamed.
+        const stop = msg.stop_reason as string
+        if (!taskId && (stop === 'refusal' || stop === 'content_filter')) {
+          conv.addMessage({
+            id: `stop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            role: 'assistant',
+            content: i18n.global.t(
+              stop === 'refusal' ? 'errors.MODEL_REFUSED' : 'errors.CONTENT_FILTERED',
+            ),
+            isError: true,
+            timestamp: Date.now(),
+          }, convId)
+        }
         break
       }
       case 'input_queued':

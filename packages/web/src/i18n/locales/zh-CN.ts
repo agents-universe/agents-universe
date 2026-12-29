@@ -1024,6 +1024,8 @@ export default {
     MODEL_ID_EMPTY: '模型 ID 不能为空。',
     MODEL_NO_SYSTEM_DEFAULT: '未配置系统默认模型。',
     CONTEXT_EXCEEDED: '当前会话已超出模型的上下文窗口，请在「设置 → AI 模型」中调整模型上下文大小后重试。',
+    MODEL_REFUSED: '模型拒绝了此次请求，未生成回复。',
+    CONTENT_FILTERED: '回复已被内容过滤器拦截。',
     // 压缩
     COMPRESSION_FAILED: '会话压缩失败。',
     COMPRESSION_TOO_SHORT: '会话内容太短，无需压缩。',

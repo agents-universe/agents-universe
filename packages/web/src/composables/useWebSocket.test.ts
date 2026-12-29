@@ -927,3 +927,75 @@ describe('useWebSocket terminal close codes and stable reset', () => {
     expect(store.messages.filter((m) => m.id === 'm1')).toHaveLength(1)
   })
 })
+
+describe('useWebSocket refusal / content-filter affordance', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    localStorage.clear()
+    instances = []
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    conversationsApi.getMessages.mockResolvedValue([])
+    conversationsApi.getTasks.mockResolvedValue([])
+    conversationsApi.getLatestRun.mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('empty-content refusal ends with an error bubble instead of vanishing', () => {
+    // The refusal/content_filtered session events have no client handler;
+    // without this branch a refusal that streamed no text settled streaming
+    // with zero messages — the turn disappeared live until a reload.
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+    const { ws } = mount('conv-a')
+
+    fire(ws, { type: 'stream_end', message_id: 'r1', stop_reason: 'refusal' })
+
+    expect(store.isStreaming).toBe(false)
+    expect(store.messages).toHaveLength(1)
+    expect(store.messages[0].isError).toBe(true)
+    expect(store.messages[0].content).toBe(i18n.global.t('errors.MODEL_REFUSED'))
+  })
+
+  it('refusal after streamed text keeps the text and appends the notice', () => {
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+    const { ws } = mount('conv-a')
+    fire(ws, { type: 'stream_delta', delta: 'I cannot help with that.' })
+
+    fire(ws, { type: 'stream_end', message_id: 'r2', stop_reason: 'refusal' })
+
+    expect(store.isStreaming).toBe(false)
+    expect(store.messages).toHaveLength(2)
+    expect(store.messages[0].content).toBe('I cannot help with that.')
+    expect(store.messages[0].isError).toBeFalsy()
+    expect(store.messages[1].isError).toBe(true)
+    expect(store.messages[1].content).toBe(i18n.global.t('errors.MODEL_REFUSED'))
+  })
+
+  it('content_filter stop reason bubbles the filter notice', () => {
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+    const { ws } = mount('conv-a')
+
+    fire(ws, { type: 'stream_end', message_id: 'f1', stop_reason: 'content_filter' })
+
+    expect(store.messages).toHaveLength(1)
+    expect(store.messages[0].isError).toBe(true)
+    expect(store.messages[0].content).toBe(i18n.global.t('errors.CONTENT_FILTERED'))
+  })
+
+  it('task stream_end with refusal stop reason does not bubble', () => {
+    const store = useConversationStore()
+    store.startConversation('conv-a')
+    const { ws } = mount('conv-a')
+
+    fire(ws, { type: 'stream_end', message_id: 'r3', task_id: 't1', stop_reason: 'refusal' })
+
+    expect(store.messages).toHaveLength(0)
+  })
+})

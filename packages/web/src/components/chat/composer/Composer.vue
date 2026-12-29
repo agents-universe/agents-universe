@@ -262,6 +262,11 @@ const DRAFT_STORAGE_PREFIX = 'agents-universe:composer-draft:'
 interface StoredDraft {
   text: string
   attachments: AttachmentRecord[]
+  /** Popup-selected @mentions ({slug, label}).
+   *  Routing is map-based by design (a hand-typed @name never routes), so a
+   *  draft restored WITHOUT its map keeps the visible "@name" text while the
+   *  send silently falls back to the conversation's default agent. */
+  mentions?: Array<{ slug: string; label: string }>
 }
 
 function draftKey(conversationId: string): string {
@@ -288,6 +293,9 @@ function saveStoredDraft() {
       return
     }
     const stored: StoredDraft = { text, attachments: ready }
+    if (mentionedAgents.length) {
+      stored.mentions = mentionedAgents.map((a) => ({ slug: a.slug, label: a.label }))
+    }
     localStorage.setItem(draftKey(props.conversationId), JSON.stringify(stored))
   } catch {
     // Storage unavailable — falling back to losing the draft on unmount.
@@ -305,6 +313,13 @@ function restoreStoredDraft(conversationId: string) {
   }
   if (!stored) return
   if (typeof stored.text === 'string' && stored.text) setDraft(stored.text)
+  // Restore the popup-selected mention map alongside the text (see
+  // StoredDraft.mentions). Entries are shape-validated: localStorage is
+  // user-writable, and resolveMentionAgent only needs plain strings.
+  mentionedAgents = (Array.isArray(stored.mentions) ? stored.mentions : [])
+    .filter((m): m is { slug: string; label: string } =>
+      !!m && typeof m.slug === 'string' && typeof m.label === 'string'
+      && m.slug.length > 0 && m.label.length > 0)
   for (const record of Array.isArray(stored.attachments) ? stored.attachments : []) {
     // The uploaded bytes live server-side and the record references them;
     // the File is only the display/removal handle, so an empty placeholder

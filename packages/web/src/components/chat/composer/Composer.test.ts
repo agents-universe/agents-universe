@@ -14,7 +14,7 @@ const agentState = vi.hoisted(() => ({
   selectedConfigId: null as string | null,
   fetchModelConfigs: vi.fn(),
   setSelectedConfigId: vi.fn(),
-  agents: [],
+  agents: [] as Array<{ slug: string; label: string }>,
   currentAgent: null,
 }))
 
@@ -385,5 +385,42 @@ describe('Composer selection hydration on page load', () => {
     await nextTick()
 
     expect(agentState.setSelectedConfigId).toHaveBeenCalledWith('m1')
+  })
+})
+
+describe('Composer draft mention routing survives restore', () => {
+  it('keeps the popup-selected agent across unmount/remount', async () => {
+    // Routing is map-based (hand-typed @names never route by design), but
+    // the map lived only in component memory while the draft text persisted
+    // to localStorage — a refresh or tab round-trip restored "@name" with
+    // no map, and the send silently fell back to the default agent.
+    localStorage.removeItem('agents-universe:composer-draft:c-1')
+    agentState.agents = [{ slug: 'qa-bot', label: '测试机器人' }]
+    const wrapper = mount(Composer, { props: makeProps() })
+    await nextTick()
+    const view = EditorView.findFromDOM(wrapper.find('.cm-content').element as HTMLElement)!
+
+    // Select the agent through the popup — the only way routing is recorded.
+    view.dispatch({ changes: { from: 0, insert: '@' }, selection: { anchor: 1 } })
+    await nextTick()
+    await wrapper.find('.mention-popup .mention-item').trigger('click')
+    await nextTick()
+    expect(view.state.doc.toString()).toBe('@测试机器人 ')
+
+    wrapper.unmount()
+
+    // Remount restores the stored draft (page refresh / workspace round-trip).
+    const restored = mount(Composer, { props: makeProps() })
+    await nextTick()
+    const view2 = EditorView.findFromDOM(restored.find('.cm-content').element as HTMLElement)!
+    expect(view2.state.doc.toString()).toBe('@测试机器人 ')
+
+    await restored.find('.submit-btn').trigger('click')
+    const payload = restored.emitted('submit')![0][0] as { agentSlug?: string }
+    expect(payload.agentSlug).toBe('qa-bot')
+
+    restored.unmount()
+    localStorage.removeItem('agents-universe:composer-draft:c-1')
+    agentState.agents = []
   })
 })

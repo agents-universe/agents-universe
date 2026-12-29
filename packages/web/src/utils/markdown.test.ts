@@ -59,4 +59,13 @@ describe('renderMarkdown', () => {
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
   })
+
+  it('renders soft line breaks as <br> so model replies keep their line structure', () => {
+    // breaks:true — LLM output separates steps with single newlines; without
+    // it markdown folds them into one paragraph (knowledge renderer already
+    // had breaks on; chat did not).
+    const html = renderMarkdown('第一步：分析\n第二步：执行')
+    expect(html).toContain('第一步：分析<br')
+    expect(html).toContain('第二步：执行')
+  })
 })

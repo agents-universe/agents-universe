@@ -53,7 +53,7 @@ hljs.registerAliases(['jsonc'], { languageName: 'json' })
 // shadow both (tweaks to `highlighter` would compile and do nothing).
 const highlighter = { hljs, auto: true, code: true, ignoreIllegals: true }
 
-const md = new MarkdownIt({ html: false, linkify: true, typographer: true })
+const md = new MarkdownIt({ html: false, linkify: true, typographer: true, breaks: true })
   .use(markdownHighlight, highlighter)
 
 const mdKnowledge = new MarkdownIt({ html: false, linkify: true, typographer: true, breaks: true })

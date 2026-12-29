@@ -249,3 +249,50 @@ async def test_load_active_task_plan_includes_outcome_details(client, db, make_p
     assert "[✓] 1. 任务A - 生成了报告初稿" in ctx
     assert "[✗] 2. 任务B (failed) - 运行中断" in ctx
     assert "[ ] 3. 任务C" in ctx
+
+
+async def test_depends_on_serialized_as_array(client, db, make_project):
+    """GET /tasks must carry depends_on as an ARRAY like the WS payload.
+
+    The live panel (TaskPlanCard.waitingFor) calls .map() on it — a missing
+    field dropped the dependency labels on every reload while the
+    transcript's historic view (plan_task tool output) still showed them.
+    """
+    project = await make_project()
+    conv = await _make_conversation(client, db, project)
+    t1, t2 = f"t-{_uid()}", f"t-{_uid()}"
+    _add_task(db, conv.conversation_id, t1, "任务1", 0)
+    _add_task(db, conv.conversation_id, t2, "任务2", 1)
+    await db.commit()
+    task_row = (
+        await db.execute(
+            select(AgentTask).where(
+                AgentTask.conversation_id == conv.conversation_id,
+                AgentTask.task_id == t2,
+            )
+        )
+    ).scalar_one()
+    task_row.depends_on = json.dumps([t1])
+    await db.commit()
+
+    resp = await client.get(f"/api/conversations/{conv.conversation_id}/tasks")
+    assert resp.status_code == 200
+    by_id = {t["task_id"]: t for t in resp.json()}
+    assert by_id[t2]["depends_on"] == [t1]
+    assert by_id[t1]["depends_on"] is None
+
+
+async def test_depends_on_scalar_and_corrupt_values(client, db, make_project):
+    """Bare scalars comma-split (WS normalization); broken JSON degrades."""
+    from api.routers.conversations import _depends_on_list
+
+    assert _depends_on_list(None) is None
+    assert _depends_on_list("") is None
+    assert _depends_on_list('["a", "b"]') == ["a", "b"]
+    # Persist's str() branch stores scalars unquoted.
+    assert _depends_on_list("task-2") == ["task-2"]
+    assert _depends_on_list("task-2, task-3") == ["task-2", "task-3"]
+    # Column-width truncation cuts the array mid-way → None, not garbage ids.
+    assert _depends_on_list('["a", "b"') is None
+    # A dict is not a dependency id list.
+    assert _depends_on_list('{"x": 1}') is None

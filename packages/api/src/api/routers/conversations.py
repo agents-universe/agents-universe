@@ -559,12 +559,38 @@ async def list_tasks(
             "next_step": t.next_step,
             "progress_completed": t.progress_completed,
             "progress_total": t.progress_total,
+            # Depends-on must ride this endpoint as an ARRAY: the live panel
+            # (TaskPlanCard.waitingFor) calls .map() on it, and the WS
+            # task_plan_created payload already carries the array — omitting
+            # it here made every reload drop the dependency labels that the
+            # transcript's historic view (plan_task tool output) still shows.
+            "depends_on": _depends_on_list(t.depends_on),
             "created_at": t.created_at.isoformat(),
             "started_at": t.started_at.isoformat() if t.started_at else None,
             "completed_at": t.completed_at.isoformat() if t.completed_at else None,
         }
         for t in tasks
     ]
+
+
+def _depends_on_list(raw: str | None) -> list[str] | None:
+    """``depends_on`` JSON-string column → list, mirroring the WS payload.
+
+    The column stores json.dumps(list) (or a bare scalar via agent_turn's
+    str() branch). A JSON-looking value that fails to parse (the persist
+    path truncates at the column width, which can cut an array mid-way)
+    degrades to None; a bare scalar is comma-split exactly like agent.py
+    normalizes it for task_plan_created.
+    """
+    if not raw:
+        return None
+    if raw.lstrip()[:1] in ("[", "{", '"'):
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+        return [str(d) for d in parsed] if isinstance(parsed, list) else None
+    return [part.strip() for part in raw.split(",") if part.strip()] or None
 
 
 @router.get("/conversations/{conversation_id}/task-events")

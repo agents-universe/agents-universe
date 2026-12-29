@@ -48,6 +48,21 @@ def _bounded_json_list(items: object, limit: int = 2000) -> str:
     return f"[{out}]"
 
 
+def _json_str_list(raw: object) -> list:
+    """Stored JSON-string list column → list for API payloads.
+
+    Mirrors routers/memories.py: a corrupt value degrades to [] rather than
+    failing the frame (or the REST response) it rides on.
+    """
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
 async def generate_episodic_summary(conversation_id: str, user_id: str) -> None:
     """Generate and persist an episodic summary for a conversation.
 
@@ -138,6 +153,31 @@ async def generate_episodic_summary(conversation_id: str, user_id: str) -> None:
             await db.rollback()
             return
         _log.info("Episodic summary generated for conversation %s", conversation_id)
+
+        # Push the new episode to live sockets — the client's
+        # episode_generated handler feeds the memory timeline
+        # (EpisodicTimeline), but without this frame the background
+        # generation stays invisible until the panel refetches. Payload
+        # mirrors routers/memories.py's episode serializer exactly
+        # (key_findings/open_questions are stored as JSON strings).
+        try:
+            from api.websocket.manager import manager
+
+            await manager.send(conversation_id, {
+                "type": "episode_generated",
+                "episode": {
+                    "episode_id": str(episode.episode_id),
+                    "conversation_id": str(episode.conversation_id),
+                    "summary": episode.summary,
+                    "key_findings": _json_str_list(episode.key_findings),
+                    "open_questions": _json_str_list(episode.open_questions),
+                    "generated_by": episode.generated_by,
+                    "created_at": episode.created_at.isoformat() if episode.created_at else None,
+                },
+            })
+        except Exception:
+            # Delivery is best-effort: the episode is persisted either way.
+            _log.debug("episode_generated push failed", exc_info=True)
 
 
 def _format_conversation(messages: list) -> str:

@@ -372,3 +372,73 @@ async def test_summary_legacy_gemini_key_defaults_to_a_gemini_model(monkeypatch)
     url = captured[0][0]
     assert "gemini-2.5-flash" in url
     assert "gpt-4o-mini" not in url
+
+
+async def test_generate_pushes_episode_generated_frame(db, make_project, monkeypatch):
+    """Background generation must notify live sockets.
+
+    The client's episode_generated handler feeds the memory timeline
+    (memory.addEpisode), but the server never emitted the frame — the
+    panel stayed stale until a refetch even though the handler existed
+    client-side all along. Payload must mirror routers/memories.py.
+    """
+    import uuid as _uuid
+
+    from api.models.conversation import Conversation, Message as DbMessage
+    from api.services import episodic_service
+    from api.websocket.manager import manager
+
+    project = await make_project()
+    conv_id = str(_uuid.uuid4())
+    db.add(Conversation(
+        conversation_id=conv_id,
+        project_id=str(project.project_id),
+        user_id="user-1",
+        title="episodic push",
+    ))
+    for i in range(3):
+        db.add(DbMessage(
+            conversation_id=conv_id, role="user",
+            content=f"message {i}", sequence_num=i + 1,
+        ))
+    await db.commit()
+
+    async def _fake_llm(transcript, user_id, _db):
+        return {
+            "summary": "did a thing",
+            "key_findings": ["finding-1"],
+            "open_questions": ["q1"],
+        }
+
+    frames: list[tuple[str, dict]] = []
+
+    async def _fake_send(conversation_id, data):
+        frames.append((conversation_id, data))
+        return True
+
+    monkeypatch.setattr(episodic_service, "_call_llm_for_summary", _fake_llm)
+    monkeypatch.setattr(manager, "send", _fake_send)
+
+    await episodic_service.generate_episodic_summary(conv_id, "user-1")
+
+    assert len(frames) == 1
+    cid, frame = frames[0]
+    assert cid == conv_id
+    assert frame["type"] == "episode_generated"
+    ep = frame["episode"]
+    assert ep["conversation_id"] == conv_id
+    assert ep["summary"] == "did a thing"
+    assert ep["key_findings"] == ["finding-1"]
+    assert ep["open_questions"] == ["q1"]
+    assert ep["episode_id"]
+    assert ep["created_at"]
+    # The client type carries no project_id — keep the frame aligned with
+    # the REST serializer's field set.
+    assert set(ep) == {
+        "episode_id", "conversation_id", "summary",
+        "key_findings", "open_questions", "generated_by", "created_at",
+    }
+
+    # Idempotent: a second generation finds the episode and pushes nothing.
+    await episodic_service.generate_episodic_summary(conv_id, "user-1")
+    assert len(frames) == 1

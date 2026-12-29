@@ -189,6 +189,17 @@ async def start(conversation_id: str, cmd: ParsedCommand, user_id: str) -> dict:
                 started=True,
             )
 
+    if existing is not None:
+        # Wake the engine parked on the REPLACED row: without this it keeps
+        # sleeping out the old row's interval before it reads the new one,
+        # so a /goal (or new /loop) started over a sleeping /loop would not
+        # fire its first iteration until the old slot elapsed — while the
+        # ack already said "started". _spawn below is a no-op while that
+        # task lives; it takes the new row over on wake.
+        ev = _wake_events.get(conversation_id)
+        if ev is not None:
+            ev.set()
+
     _spawn(conversation_id)
     await _broadcast(conversation_id, row, started=True)
     return payload
@@ -340,6 +351,14 @@ def _spawn(conversation_id: str) -> None:
 def _on_engine_done(conversation_id: str, task: asyncio.Task) -> None:
     if _engines.get(conversation_id) is task:
         _engines.pop(conversation_id, None)
+        # Trim the per-conversation wait dicts with their engine: they are
+        # keyed per conversation and nothing else ever trimmed them, so every
+        # conversation ever used leaked its entries for the process lifetime.
+        # Only when this task still owns the slot — a successor spawned
+        # between completion and this callback may already wait on them;
+        # that successor's own done-callback trims instead.
+        _wake_events.pop(conversation_id, None)
+        _idle_events.pop(conversation_id, None)
     if task.cancelled():
         return
     exc = task.exception()
@@ -381,10 +400,20 @@ async def _wait_idle(conversation_id: str) -> bool:
             pass
 
 
-async def _sleep_interval(conversation_id: str, seconds: float) -> None:
-    """Sleep out the pacing interval; stop() wakes it early."""
+async def _sleep_interval(conversation_id: str, seconds: float, row_id: str) -> None:
+    """Sleep out the pacing interval; stop()/replacement wakes it early.
+
+    ``row_id`` is the row the caller read: re-checked AFTER clear() so a
+    stop()/start() that landed between that read and this entry is not
+    lost to the clear (same double-check pattern as _wait_idle) — a set
+    before the clear would otherwise leave the engine parked out the old
+    row's full interval, and a set after it wakes the waiter normally.
+    """
     ev = _wake_events.setdefault(conversation_id, asyncio.Event())
     ev.clear()
+    row = await _load_active(conversation_id)
+    if row is None or row.continuation_id != row_id:
+        return
     try:
         await asyncio.wait_for(ev.wait(), timeout=seconds)
     except asyncio.TimeoutError:
@@ -455,11 +484,19 @@ async def _engine_loop(conversation_id: str) -> None:
 
     last_start: float | None = None
     failures = 0
+    driving: str | None = None
 
     while True:
         row = await _load_active(conversation_id)
         if row is None:
             return
+        if row.continuation_id != driving:
+            # A fresh continuation replaced the one this engine started on
+            # (start() over an active row takes the parked engine over) —
+            # the old row's pacing/failure state must not leak into it.
+            driving = row.continuation_id
+            last_start = None
+            failures = 0
 
         # Done? Check BEFORE pacing so a finished loop never sleeps out an
         # interval (or the auto-mode fallback) it will not use.
@@ -478,11 +515,11 @@ async def _engine_loop(conversation_id: str) -> None:
             if row.next_run_at is not None:
                 remain = (row.next_run_at - _now()).total_seconds()
                 if remain > 0:
-                    await _sleep_interval(conversation_id, remain)
+                    await _sleep_interval(conversation_id, remain, row.continuation_id)
                     continue  # re-read row: stop() may have landed during sleep
             elif row.interval_seconds is None and last_start is not None:
                 # Previous iteration never called schedule_loop_next.
-                await _sleep_interval(conversation_id, AUTO_FALLBACK_SECONDS)
+                await _sleep_interval(conversation_id, AUTO_FALLBACK_SECONDS, row.continuation_id)
 
         if not await _wait_idle(conversation_id):
             return
@@ -505,13 +542,6 @@ async def _engine_loop(conversation_id: str) -> None:
             await _finish(conversation_id, row, status)
             return
 
-        n = row.iterations_done + 1
-        prompt = _iteration_prompt(row, n)
-        kind = row.kind
-        max_iterations = row.max_iterations
-        interval = row.interval_seconds
-        user_id = row.created_by
-
         # Claim the iteration slot BEFORE run_turn: run_turn's own finally
         # releases the claim it finds (same handoff contract the scheduler
         # relies on). The LLM slot cap keeps engine turns from stampeding
@@ -519,6 +549,22 @@ async def _engine_loop(conversation_id: str) -> None:
         sem = agent_turn_slot_guard()
         await sem.acquire()
         try:
+            # Re-read after the slot wait: stop()/start() may have landed
+            # while we queued — never burn a turn on a stopped continuation.
+            row = await _load_active(conversation_id)
+            if row is None:
+                manager.release_turn(conversation_id)
+                return
+            if row.continuation_id != driving:
+                # Replaced while queued (twin of the top-of-loop check).
+                driving = row.continuation_id
+                last_start = None
+                failures = 0
+            n = row.iterations_done + 1
+            prompt = _iteration_prompt(row, n)
+            interval = row.interval_seconds
+            user_id = row.created_by
+
             stamped, next_run = await _bump_iteration(row.continuation_id, n, interval)
             row.iterations_done = n
             row.last_run_at = stamped
@@ -542,10 +588,13 @@ async def _engine_loop(conversation_id: str) -> None:
             failures = 0
         except Exception:
             failures += 1
+            # Log from row, not the in-try locals: a failure before the
+            # re-read's assignments must not raise UnboundLocalError here
+            # and mask the original exception.
             _log.warning(
                 "Continuation iteration failed for %s (%s %d/%d, failure %d):",
-                conversation_id, kind, n, max_iterations, failures,
-                exc_info=True,
+                conversation_id, row.kind, row.iterations_done, row.max_iterations,
+                failures, exc_info=True,
             )
             if failures >= _MAX_ENGINE_FAILURES:
                 await _finish(conversation_id, row, "failed")

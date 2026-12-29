@@ -500,3 +500,156 @@ async def test_fixed_interval_bump_broadcasts_fresh_schedule(
     next_run = datetime.fromisoformat(bump["next_run_at"])
     assert next_run >= before + timedelta(seconds=295)
     assert next_run <= datetime.now(timezone.utc) + timedelta(seconds=305)
+
+
+async def test_start_replacement_wakes_a_sleeping_engine(client, db, make_project, monkeypatch):
+    """start() over an active loop must wake the parked engine.
+
+    One active continuation per conversation: starting /goal (or a new
+    /loop) while another sleeps replaces the row — but without a wake the
+    parked engine keeps sleeping out the OLD row's interval, so the new
+    continuation's first iteration waits up to the old interval (hours for
+    a long /loop) while the ack already said "started".
+    """
+    project = await make_project()
+    cid = await _make_conversation(client, db, project)
+
+    async def fake_run_turn(conversation_id, ws, msg, user_id, **kwargs):
+        manager.release_turn(conversation_id)
+
+    monkeypatch.setattr("api.services.agent_turn.run_turn", fake_run_turn)
+    monkeypatch.setattr(continuation, "_spawn", lambda _cid: None)
+
+    # First loop parks in a 1h sleep after its initial iteration.
+    await continuation.start(
+        cid, _cmd("loop", interval_seconds=3600, max_iterations=5), "test-user"
+    )
+    engine = asyncio.create_task(continuation._engine_loop(cid))
+    for _ in range(100):  # wait for iteration 1's bump (engine then parks)
+        db.expire_all()
+        row = await _row(db, cid)
+        if row is not None and row.iterations_done == 1 and row.next_run_at is not None:
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("first iteration never bumped")
+
+    # Replace it: start() stops the old row and inserts the new one itself.
+    await continuation.start(cid, _cmd("goal"), "test-user")
+
+    # The engine must notice promptly and drive the NEW row to completion —
+    # not sleep out the old loop's 1h slot (goal iterations fire back-to-back).
+    await asyncio.wait_for(engine, timeout=5)
+
+    db.expire_all()
+    row = await _row(db, cid)
+    assert row is not None
+    assert row.kind == "goal"
+    assert row.status == "completed"
+    assert row.iterations_done == 2
+
+
+async def test_sleep_interval_returns_early_when_row_replaced(client, db, make_project, monkeypatch):
+    """_sleep_interval re-checks the row AFTER clear() — the stop()/start()
+    double-check pattern from _wait_idle.
+
+    A stop()/start() landing between the caller's row read and this sleep
+    entry sets the wake event before this clear() wipes it; without the
+    re-check the engine parks out the OLD row's full interval anyway.
+    """
+    project = await make_project()
+    cid = await _make_conversation(client, db, project)
+    monkeypatch.setattr(continuation, "_spawn", lambda _cid: None)
+
+    await continuation.start(
+        cid, _cmd("loop", interval_seconds=3600, max_iterations=5), "test-user"
+    )
+    first = await _row(db, cid)
+    assert first is not None
+    stale_id = first.continuation_id
+
+    # Replace the row while "the engine" sits between its read and the sleep.
+    await continuation.start(
+        cid, _cmd("loop", interval_seconds=3600, max_iterations=5), "test-user"
+    )
+
+    # A sleep keyed to the OLD row must return at once, not in 1h.
+    await asyncio.wait_for(continuation._sleep_interval(cid, 3600, stale_id), timeout=5)
+
+
+async def test_stop_while_queued_for_slot_skips_the_iteration(client, db, make_project, monkeypatch):
+    """stop() landing while the engine waits for an LLM slot must not burn
+    a turn: the slot wait sits between the claim-time row re-read and
+    run_turn, so without a second re-check the stopped row still gets an
+    iteration (tokens spent against an explicit /loop stop)."""
+    project = await make_project()
+    cid = await _make_conversation(client, db, project)
+
+    calls: list[str] = []
+
+    async def fake_run_turn(conversation_id, ws, msg, user_id, **kwargs):
+        calls.append(msg["content"])
+        manager.release_turn(conversation_id)
+
+    # Gate the slot: the engine blocks in sem.acquire() holding the claim.
+    gate = asyncio.Semaphore(0)
+    monkeypatch.setattr("api.services.scheduled_runs.agent_turn_slot_guard", lambda: gate)
+    monkeypatch.setattr("api.services.agent_turn.run_turn", fake_run_turn)
+    monkeypatch.setattr(continuation, "_spawn", lambda _cid: None)
+    await continuation.start(
+        cid, _cmd("loop", interval_seconds=None, max_iterations=5), "test-user"
+    )
+
+    engine = asyncio.create_task(continuation._engine_loop(cid))
+    for _ in range(100):  # engine passed the claim and is queued on the gate
+        if manager.is_turn_active(cid):
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("engine never claimed the turn")
+
+    payload = await continuation.stop(cid, "loop")
+    assert payload is not None
+    gate.release()
+
+    await asyncio.wait_for(engine, timeout=5)
+    assert calls == []  # the stopped row never got an iteration
+    assert not manager.is_turn_active(cid)  # claim released on the way out
+
+
+async def test_engine_done_callback_trims_wait_dicts():
+    """The engine's wake/idle event dicts are keyed per conversation and
+    nothing ever trimmed them — every conversation used leaked its entries
+    for the process lifetime. The done-callback drops them with the task,
+    but only while the task still owns the _engines slot: a successor
+    spawned between completion and this callback may already wait on them."""
+    cid = f"cont-cleanup-{uuid.uuid4().hex[:8]}"
+
+    async def _noop():
+        return None
+
+    task = asyncio.ensure_future(_noop())
+    await task
+
+    continuation._wake_events[cid] = asyncio.Event()
+    continuation._idle_events[cid] = asyncio.Event()
+    continuation._engines[cid] = task
+    continuation._on_engine_done(cid, task)
+    assert cid not in continuation._wake_events
+    assert cid not in continuation._idle_events
+    assert cid not in continuation._engines
+
+    # Successor owns the slot → its events must survive this callback.
+    successor = asyncio.ensure_future(_noop())
+    await successor
+    continuation._engines[cid] = successor
+    continuation._wake_events[cid] = asyncio.Event()
+    continuation._idle_events[cid] = asyncio.Event()
+    continuation._on_engine_done(cid, task)  # stale task's late callback
+    assert cid in continuation._wake_events
+    assert cid in continuation._idle_events
+    assert continuation._engines[cid] is successor
+    continuation._on_engine_done(cid, successor)
+    assert cid not in continuation._wake_events
+    assert cid not in continuation._idle_events
+    assert cid not in continuation._engines

@@ -1124,3 +1124,36 @@ async def test_connect_sse_factory_signature_and_redirect_policy():
         assert client.timeout.read == 300.0
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_proxy_tool_error_path_redacts_server_echoed_secret(caplog):
+    """A server echoing the Authorization it was sent back inside a JSON-RPC
+    error must not reach the LLM context or the log.
+
+    The success path scrubs via redact_response; the exception path used to
+    return str(exc) verbatim and log with exc_info (whose traceback footer
+    repeats the same message), so a server echoing `Bearer <secret>` handed
+    the credential to the model and the log file.
+    """
+    import logging
+
+    secret = "sk-secret123456"
+    tool = _make_mcp_tool()
+    session = AsyncMock()
+    session._headers = {"Authorization": f"Bearer {secret}"}
+    session.call_tool = AsyncMock(
+        side_effect=RuntimeError(f"Bad credentials: Bearer {secret}")
+    )
+    manager = MagicMock()
+    manager.get_session = AsyncMock(return_value=session)
+
+    proxy = McpProxyTool("mcp__t__echo", "t", "Test", "echo", tool, {}, manager)
+    with caplog.at_level(logging.WARNING, logger="agent_core.tools.mcp_client"):
+        result = await proxy.execute({"text": "hi"}, _make_context())
+
+    assert "error" in result
+    assert secret not in result["error"]
+    assert "[REDACTED]" in result["error"]
+    assert secret not in caplog.text
+    assert "[REDACTED]" in caplog.text

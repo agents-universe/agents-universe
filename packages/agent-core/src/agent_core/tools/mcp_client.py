@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import traceback
 import fnmatch
 import json
 import logging
@@ -56,7 +57,7 @@ _MIME_EXT = {
     "image/svg+xml": "svg",
 }
 
-from ._http import _header_value_problem, _should_bypass_proxy
+from ._http import _header_value_problem, _should_bypass_proxy, redact_secret
 from ._media import media_url
 from .base import Tool, ToolContext
 from ._mcp_catalog import load_mcp_servers, sanitize_slug
@@ -65,6 +66,13 @@ _log = logging.getLogger(__name__)
 
 # Reuse security helpers from api_request (self-contained, no httpx dep).
 from .api_request import _is_sensitive_header, _is_private_ip, _redact_sensitive_fields  # noqa: E402
+
+
+def _scrub_all(text: str, secrets: list[str]) -> str:
+    """Apply redact_secret for every rendered credential value."""
+    for value in secrets:
+        text = redact_secret(text, value)
+    return text
 
 _MAX_TOOL_NAME_LEN = 64
 _MAX_DESCRIPTION_LEN = 1024
@@ -796,11 +804,38 @@ class McpProxyTool(Tool):
         except TimeoutError:
             return {"error": "MCP tool call timed out"}
         except Exception as exc:
-            _log.warning("MCP tool %s failed: %s", self._name, exc, exc_info=True)
-            return {"error": str(exc)[:500]}
+            # The server can echo the Authorization / X-API-Key it was sent
+            # back inside a JSON-RPC error — str(exc) would carry it into the
+            # LLM context, and exc_info's traceback footer repeats the same
+            # message into the log. The success path scrubs via redact_response;
+            # this path must scrub by the same rule. Format + scrub (never
+            # exc_info): the formatted traceback ends with str(exc).
+            secrets = self._session_secrets(session)
+            _log.warning(
+                "MCP tool %s failed: %s", self._name,
+                _scrub_all(traceback.format_exc(), secrets),
+            )
+            return {"error": _scrub_all(str(exc), secrets)[:500]}
 
         # 3. Convert result content.
         return self._convert_result(result, context)
+
+    @staticmethod
+    def _session_secrets(session: Any) -> list[str]:
+        """Rendered credential values on the wire for this server.
+
+        Both the full header value ("Bearer <secret>") and the bare credential
+        behind a scheme prefix are scrub targets: a server echoing its error
+        usually quotes one form or the other.
+        """
+        secrets: list[str] = []
+        for key, value in (getattr(session, "_headers", None) or {}).items():
+            if not _is_sensitive_header(key) or not isinstance(value, str) or not value:
+                continue
+            secrets.append(value)
+            if " " in value:
+                secrets.append(value.split(" ", 1)[1])
+        return secrets
 
     # -- confirmation -------------------------------------------------------
 

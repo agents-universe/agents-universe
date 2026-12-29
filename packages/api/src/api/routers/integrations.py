@@ -87,11 +87,16 @@ async def _get_user_token(db: AsyncSession, user_id: str, service_key: str) -> s
     return token
 
 
-async def _resolve_atlassian_email(db: AsyncSession, user_id: str) -> str:
+async def _resolve_atlassian_email(db: AsyncSession, user_id: str, base_url: str | None = None) -> str:
     """Email is only needed for Jira basic auth; bearer/pat setups never
-    send it, so requiring jira:email there would 400 every integration call."""
-    from api.config import get_settings
-    if get_settings().atlassian_auth_type == "basic":
+    send it, so requiring jira:email there would 400 every integration call.
+
+    The auth mode follows the EFFECTIVE base URL (the caller's per-user
+    base_url override, else the system default) — the same shape rule the
+    clients apply, so the email requirement and the auth actually sent
+    cannot disagree."""
+    from api.config import atlassian_auth_type_for, get_settings
+    if atlassian_auth_type_for(base_url or get_settings().atlassian_base_url) == "basic":
         return await _get_user_token(db, user_id, "jira:email")
     return ""
 
@@ -141,12 +146,17 @@ async def _get_user_token_and_base_url(
     # auth absorbs control characters, so only header-bound tokens are checked;
     # jira:email is always base64, and unknown service keys validate too.
     from agent_core.tools._http import _header_value_problem
-    from api.config import get_settings as _get_settings
+    from api.config import atlassian_auth_type_for, get_settings as _get_settings
+    # Header placement follows the auth mode of the URL actually requested
+    # (this row's base_url, else the system default): basic base64-absorbs
+    # the token, bearer sends it verbatim. Deriving from the system default
+    # alone skipped validation for a Server user's token under a Cloud
+    # default — exactly the h11-echo path the check exists for.
     in_header = not (
         service_key == "jira:email"
         or (
             service_key in ("jira", "confluence")
-            and _get_settings().atlassian_auth_type == "basic"
+            and atlassian_auth_type_for(base_url or _get_settings().atlassian_base_url) == "basic"
         )
     )
     if in_header:
@@ -174,7 +184,7 @@ async def get_jira_issue(
     current_user: UserInfo = Depends(get_current_user),
 ):
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "jira")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = _jira_client(email, token, base_url)
         return await client.get_issue(issue_key)
@@ -191,7 +201,7 @@ async def get_jira_comments(
     current_user: UserInfo = Depends(get_current_user),
 ):
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "jira")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = _jira_client(email, token, base_url)
         return await client.get_issue_comments(issue_key)
@@ -208,7 +218,7 @@ async def get_jira_transitions(
     current_user: UserInfo = Depends(get_current_user),
 ):
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "jira")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = _jira_client(email, token, base_url)
         return await client.get_issue_transitions(issue_key)
@@ -226,7 +236,7 @@ async def add_jira_comment(
     current_user: UserInfo = Depends(get_current_user),
 ):
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "jira")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = _jira_client(email, token, base_url)
         return await client.add_comment(issue_key, body.body)
@@ -243,7 +253,7 @@ async def search_jira(
     current_user: UserInfo = Depends(get_current_user),
 ):
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "jira")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = _jira_client(email, token, base_url)
         return await client.search_issues(jql)
@@ -263,7 +273,7 @@ async def get_confluence_page(
 ):
     from api.services.confluence_client import ConfluenceClient
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "confluence")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = ConfluenceClient(email=email, api_token=token, base_url=base_url or "")
         page = await client.get_page(page_id)
@@ -290,7 +300,7 @@ async def get_confluence_tree(
 ):
     from api.services.confluence_client import ConfluenceClient
     token, base_url = await _get_user_token_and_base_url(db, current_user.user_id, "confluence")
-    email = await _resolve_atlassian_email(db, current_user.user_id)
+    email = await _resolve_atlassian_email(db, current_user.user_id, base_url)
     try:
         client = ConfluenceClient(email=email, api_token=token, base_url=base_url or "")
         return await client.get_page_tree(root_page_id, max_pages=max_pages)

@@ -59,7 +59,10 @@ async def test_jira_service_client_passes_clean_key_to_transport(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", _make)
     client = _jira()
     await client.get_issue("PROJ-1")
-    assert captured["url"] == "https://jira.example.com/rest/api/2/issue/PROJ-1"
+    # Server-shaped base → /jira applied automatically (.env.example
+    # contract), derived from the PASSED base_url — env-independent, where
+    # the old assertion only held under a Cloud system default.
+    assert captured["url"] == "https://jira.example.com/jira/rest/api/2/issue/PROJ-1"
 
 
 @pytest.mark.asyncio
@@ -73,6 +76,48 @@ async def test_confluence_service_client_rejects_bad_ids():
         await client.get_page_tree("1 OR title ~ \"x\"")
     with pytest.raises(ValueError, match="root_page_id"):
         await client.get_page_tree("..")
+
+
+# ── URL shape follows the URL actually requested ────────────────────────────
+# Sub-paths and auth mode used to derive from the SYSTEM default while the
+# request went to the per-user base_url — a fresh install's empty default
+# reads as Server, so every saved Cloud URL got /jira + bearer (and a Cloud
+# default dropped /jira from Server URLs). Pin both directions with the
+# global forced to the opposite shape; env-independence is the point.
+
+
+def test_jira_url_shape_follows_the_effective_base(monkeypatch):
+    from api.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "atlassian_base_url", "https://example.atlassian.net")
+    server = JiraClient(api_token="tok", base_url="https://jira.example.com")
+    assert server.base_url == "https://jira.example.com/jira"
+    assert server.auth_type == "bearer"
+
+    monkeypatch.setattr(settings, "atlassian_base_url", "https://jira.example.com")
+    cloud = JiraClient(api_token="tok", base_url="https://example.atlassian.net")
+    assert cloud.base_url == "https://example.atlassian.net"
+    assert cloud.auth_type == "basic"
+
+    # An explicit context path in the override must not be doubled.
+    explicit = JiraClient(api_token="tok", base_url="https://jira.example.com/jira")
+    assert explicit.base_url == "https://jira.example.com/jira"
+
+
+def test_confluence_rest_base_follows_the_effective_base(monkeypatch):
+    from api.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "atlassian_base_url", "https://example.atlassian.net")
+    server = ConfluenceClient(api_token="tok", base_url="https://conf.example.com")
+    assert server.base_url == "https://conf.example.com/confluence"
+    assert server._rest_base == "https://conf.example.com/confluence/rest/api"
+
+    monkeypatch.setattr(settings, "atlassian_base_url", "https://conf.example.com")
+    cloud = ConfluenceClient(api_token="tok", base_url="https://example.atlassian.net")
+    assert cloud.base_url == "https://example.atlassian.net"
+    assert cloud._rest_base == "https://example.atlassian.net/wiki/rest/api"
 
 
 # ── Git client (owner/repo/sha segments) ────────────────────────────────────
@@ -98,3 +143,17 @@ def test_git_client_builds_clean_repo_paths():
     # .github-style names are legitimate and must pass.
     assert client._repo_path(".github", ".github").endswith("/repos/.github/.github")
     assert client._validate_sha("abc1234") == "abc1234"
+
+
+def test_git_api_path_follows_the_effective_base():
+    """A per-user GHE base_url gets /api/v3 even under the default
+    github.com system setting — it used to get no sub-path (every GHE call
+    404'd), while an explicit .../api/v3 tail must not be doubled."""
+    ghe = GitClient(token="tok", base_url="https://ghe.example.com")
+    assert ghe.api_url == "https://ghe.example.com/api/v3"
+
+    explicit = GitClient(token="tok", base_url="https://ghe.example.com/api/v3")
+    assert explicit.api_url == "https://ghe.example.com/api/v3"
+
+    gh = GitClient(token="tok", base_url="https://github.com")
+    assert gh.api_url == "https://api.github.com"

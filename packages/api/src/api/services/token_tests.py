@@ -79,7 +79,7 @@ async def test_service_token(
             effective_base = base_url or cfg.atlassian_base_url
             if not effective_base:
                 return {"ok": False, "provider": provider, "error": "No base URL configured - set one in integration settings or system config"}
-            email = await _resolve_atlassian_email(db, user_id, project_id, cfg)
+            email = await _resolve_atlassian_email(db, user_id, project_id, cfg, effective_base)
             if email is None:
                 return {"ok": False, "provider": provider, "error": "Jira Email not configured - save it first"}
             jira = JiraClient(api_token=plain, email=email, base_url=base_url or "")
@@ -97,7 +97,7 @@ async def test_service_token(
             effective_base = base_url or cfg.atlassian_base_url
             if not effective_base:
                 return {"ok": False, "provider": provider, "error": "No base URL configured - set one in integration settings or system config"}
-            email = await _resolve_atlassian_email(db, user_id, project_id, cfg)
+            email = await _resolve_atlassian_email(db, user_id, project_id, cfg, effective_base)
             if email is None:
                 return {"ok": False, "provider": provider, "error": "Jira Email not configured - save it first"}
             conf = ConfluenceClient(api_token=plain, email=email, base_url=base_url or "")
@@ -125,10 +125,16 @@ async def test_service_token(
         return {"ok": False, "provider": provider, "error": error}
 
 
-async def _resolve_atlassian_email(db, user_id: str, project_id: str | None, cfg) -> str | None:
+async def _resolve_atlassian_email(
+    db, user_id: str, project_id: str | None, cfg, base_url: str = "",
+) -> str | None:
     """Resolve the Atlassian account email: user_tokens first, then
     project_secrets (agent-configured integrations may store it per-project).
-    Returns ``None`` when the credential needs an email but none is stored."""
+    Returns ``None`` when the credential needs an email but none is stored.
+
+    ``base_url`` is the effective base (per-user override or system default)
+    — the email requirement must follow the auth mode of the URL actually
+    tested, not the system default's shape."""
     from api.models.user import UserToken
     from api.services.token_vault import decrypt
 
@@ -165,7 +171,8 @@ async def _resolve_atlassian_email(db, user_id: str, project_id: str | None, cfg
         ps = ps_result.scalars().first()
         if ps:
             return decrypt_project_secret(ps.encrypted_value, project_id)
-    if cfg.atlassian_auth_type == "bearer":
+    from api.config import atlassian_auth_type_for
+    if atlassian_auth_type_for(base_url or cfg.atlassian_base_url) == "bearer":
         # Not needed for the request, but None would wrongly report
         # "Jira Email not configured" before the live credential test.
         return ""

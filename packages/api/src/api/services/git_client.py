@@ -12,7 +12,7 @@ import httpx
 
 from agent_core.tools._http import url_segment_problem
 
-from api.config import get_settings
+from api.config import git_api_base_path_for, get_settings
 
 
 class GitClient:
@@ -21,7 +21,11 @@ class GitClient:
     def __init__(self, token: str, base_url: str = "", api_base_path: str = ""):
         settings = get_settings()
         self.base_url = (base_url or settings.git_base_url).rstrip("/")
-        self.api_base_path = api_base_path or settings.git_api_base_path
+        # /api/v3 follows the URL actually requested: a per-user GHE base_url
+        # under the default github.com system setting used to get no sub-path
+        # (every GHE call 404'd), and an explicit .../api/v3 tail must not be
+        # doubled — same two-sources rule as the Atlassian clients.
+        self.api_base_path = api_base_path or git_api_base_path_for(self.base_url)
         self.token = token
         self.timeout = 30.0
         # internal endpoints (Jira Server, Gitea, Confluence)

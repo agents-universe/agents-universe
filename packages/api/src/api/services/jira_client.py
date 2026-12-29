@@ -13,7 +13,11 @@ import httpx
 
 from agent_core.tools._http import issue_key_problem
 from agent_core.tools._wiki import markdown_to_wiki
-from api.config import get_settings
+from api.config import (
+    atlassian_auth_type_for,
+    atlassian_jira_base_path_for,
+    get_settings,
+)
 
 
 class JiraClient:
@@ -21,12 +25,15 @@ class JiraClient:
 
     def __init__(self, api_token: str, email: str = "", base_url: str = "", auth_type: str = ""):
         settings = get_settings()
+        # Sub-path and auth mode follow the URL ACTUALLY REQUESTED (the
+        # per-user override when present) — deriving them from the system
+        # default alone appended /jira to a saved Cloud URL and picked the
+        # wrong auth whenever the two disagreed on shape.
         base = (base_url or settings.atlassian_base_url).rstrip("/")
-        jira_path = settings.atlassian_jira_base_path.rstrip("/")
-        self.base_url = f"{base}{jira_path}"
+        self.base_url = f"{base}{atlassian_jira_base_path_for(base)}"
         self.email = email
         self.api_token = api_token
-        self.auth_type = auth_type or settings.atlassian_auth_type
+        self.auth_type = auth_type or atlassian_auth_type_for(base)
         self.timeout = 30.0
         # internal endpoints (Jira Server, Gitea, Confluence)
         # frequently use self-signed certs; the verify flag was configured in

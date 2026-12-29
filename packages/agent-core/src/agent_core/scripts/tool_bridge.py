@@ -24,7 +24,6 @@ import hmac
 import json
 import logging
 import secrets
-import uuid
 from typing import Any, Callable
 
 from ..tools.base import ToolContext
@@ -270,7 +269,7 @@ async def _apply_integration_settings(
     (agent-core standalone tests): no settings module, no base_url overrides.
     """
     try:
-        from api.config import get_settings
+        from api.config import get_settings, sync_derived_integration_settings
     except ImportError:
         return
     from sqlalchemy import text as sa_text
@@ -311,6 +310,11 @@ async def _apply_integration_settings(
                     context.integration_settings[key] = row[1]
     except Exception as exc:  # noqa: BLE001 - defaults are fine without overrides
         _log.debug("integration base_url override load failed: %s", exc)
+    # Derived keys (auth mode + sub-paths) were seeded from the SYSTEM
+    # default — recompute them from the effective URLs after the per-user
+    # overrides above (a no-op when nothing was overridden), matching what
+    # agent_turn applies for the same dict.
+    sync_derived_integration_settings(context.integration_settings)
 
 
 async def _attach_mcp(

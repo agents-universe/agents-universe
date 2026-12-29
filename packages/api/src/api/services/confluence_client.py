@@ -13,7 +13,12 @@ import httpx
 
 from agent_core.tools._http import page_id_problem
 
-from api.config import get_settings
+from api.config import (
+    atlassian_auth_type_for,
+    atlassian_confluence_base_path_for,
+    atlassian_is_cloud,
+    get_settings,
+)
 
 
 class ConfluenceClient:
@@ -21,12 +26,15 @@ class ConfluenceClient:
 
     def __init__(self, api_token: str, email: str = "", base_url: str = "", auth_type: str = ""):
         settings = get_settings()
+        # Same two-sources rule as JiraClient: the sub-path, auth mode and
+        # /wiki prefix must follow the URL actually requested (per-user
+        # override when present), not the system default's shape.
         base = (base_url or settings.atlassian_base_url).rstrip("/")
-        conf_path = settings.atlassian_confluence_base_path.rstrip("/")
-        self.base_url = f"{base}{conf_path}"
+        self.base_url = f"{base}{atlassian_confluence_base_path_for(base)}"
+        self._is_cloud = atlassian_is_cloud(base)
         self.email = email
         self.api_token = api_token
-        self.auth_type = auth_type or settings.atlassian_auth_type
+        self.auth_type = auth_type or atlassian_auth_type_for(base)
         self.timeout = 30.0
         # internal endpoints (Jira Server, Gitea, Confluence)
         # frequently use self-signed certs; the verify flag was configured in
@@ -58,11 +66,11 @@ class ConfluenceClient:
     @property
     def _rest_base(self) -> str:
         """REST API base path: Server/DC omits /wiki; Cloud uses /wiki."""
-        settings = get_settings()
-        # If confluence_base_path is set we're on Server/DC — no /wiki prefix
-        if settings.atlassian_confluence_base_path:
-            return f"{self.base_url}/rest/api"
-        return f"{self.base_url}/wiki/rest/api"
+        # Decided from THIS client's effective URL — the system default's
+        # shape may differ from a per-user base_url override.
+        if self._is_cloud:
+            return f"{self.base_url}/wiki/rest/api"
+        return f"{self.base_url}/rest/api"
 
     async def get_page(self, page_id: str, expand: str = "body.storage,version") -> dict[str, Any]:
         problem = page_id_problem(page_id)

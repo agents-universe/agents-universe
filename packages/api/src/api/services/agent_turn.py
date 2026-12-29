@@ -544,6 +544,14 @@ async def run_turn(
                 if _setting_key and _row[1]:
                     tool_context.integration_settings[_setting_key] = _row[1]
 
+            # Derived keys (auth mode + sub-paths) were seeded from the
+            # SYSTEM default — recompute them from the effective URLs after
+            # the per-user overrides above, or the tools concatenate a
+            # per-user base with the wrong shape (same two-sources rule the
+            # REST clients follow; a no-op when nothing was overridden).
+            from api.config import sync_derived_integration_settings
+            sync_derived_integration_settings(tool_context.integration_settings)
+
             # Load project knowledge (after agent is known — agent frontmatter may filter)
             from api.paths import FRAMEWORK_KNOWLEDGE_DIR
             project_context = await load_project_context(

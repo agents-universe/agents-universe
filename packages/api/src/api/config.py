@@ -22,6 +22,71 @@ _PROJECT_ROOT = _find_project_root()
 _ENV_FILES = (str(_PROJECT_ROOT / ".env"), ".env")
 
 
+# ── Atlassian / Git URL shape ──────────────────────────────────────────────
+# Auth mode and API sub-paths are a property of the URL ACTUALLY REQUESTED —
+# which may be a per-user base_url override (Settings → Integrations), not
+# just the system default. Deriving them from the system default while
+# requesting an overridden host appended /jira to atlassian.net URLs and
+# sent bearer auth to Cloud (and basic to Server): on a fresh install the
+# empty default reads as Server, so every saved Cloud base_url was broken.
+# Every consumer that has an effective base URL must pass it in here.
+
+def atlassian_is_cloud(base_url: str) -> bool:
+    return base_url.rstrip("/").endswith(".atlassian.net")
+
+
+def atlassian_auth_type_for(base_url: str) -> str:
+    """basic for Atlassian Cloud, bearer (PAT) for Server/DC."""
+    return "basic" if atlassian_is_cloud(base_url) else "bearer"
+
+
+def atlassian_jira_base_path_for(base_url: str) -> str:
+    """/jira for Server/DC — unless it is already the tail of the URL
+    (callers may pass a full base that includes the context path)."""
+    base = base_url.rstrip("/")
+    if atlassian_is_cloud(base) or base.endswith("/jira"):
+        return ""
+    return "/jira"
+
+
+def atlassian_confluence_base_path_for(base_url: str) -> str:
+    """/confluence for Server/DC — unless already the tail of the URL."""
+    base = base_url.rstrip("/")
+    if atlassian_is_cloud(base) or base.endswith("/confluence"):
+        return ""
+    return "/confluence"
+
+
+def git_api_base_path_for(base_url: str) -> str:
+    """/api/v3 for GitHub Enterprise Server; github.com and api.github.com
+    need no sub-path, and an explicit .../api/v3 tail is kept as-is."""
+    base = base_url.rstrip("/")
+    if base in ("https://github.com", "https://api.github.com") or base.endswith("/api/v3"):
+        return ""
+    return "/api/v3"
+
+
+def sync_derived_integration_settings(integration_settings: dict) -> None:
+    """Recompute the shape-derived keys from the effective base URLs.
+
+    Call after applying per-user base_url overrides: the agent tools
+    concatenate base URL + sub-path + auth mode from separate cfg keys, so
+    a stale shape-derived key points requests at the wrong path (or auth)
+    for an overridden host. ATLASSIAN_AUTH_TYPE is one shared key for the
+    Jira and Confluence tools (they document one shared Atlassian base) —
+    it follows ATLASSIAN_BASE_URL; CONFLUENCE_BASE_PATH follows
+    CONFLUENCE_BASE_URL when present, else ATLASSIAN_BASE_URL.
+    """
+    atl = integration_settings.get("ATLASSIAN_BASE_URL", "")
+    integration_settings["ATLASSIAN_AUTH_TYPE"] = atlassian_auth_type_for(atl)
+    integration_settings["JIRA_BASE_PATH"] = atlassian_jira_base_path_for(atl)
+    conf = integration_settings.get("CONFLUENCE_BASE_URL") or atl
+    integration_settings["CONFLUENCE_BASE_PATH"] = atlassian_confluence_base_path_for(conf)
+    integration_settings["GIT_API_BASE_PATH"] = git_api_base_path_for(
+        integration_settings.get("GIT_BASE_URL", "")
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_ENV_FILES, env_file_encoding="utf-8", extra="ignore")
 
@@ -189,19 +254,19 @@ class Settings(BaseSettings):
 
     @property
     def _atlassian_is_cloud(self) -> bool:
-        return self.atlassian_base_url.rstrip("/").endswith(".atlassian.net")
+        return atlassian_is_cloud(self.atlassian_base_url)
 
     @property
     def atlassian_auth_type(self) -> str:
-        return "basic" if self._atlassian_is_cloud else "bearer"
+        return atlassian_auth_type_for(self.atlassian_base_url)
 
     @property
     def atlassian_jira_base_path(self) -> str:
-        return "" if self._atlassian_is_cloud else "/jira"
+        return atlassian_jira_base_path_for(self.atlassian_base_url)
 
     @property
     def atlassian_confluence_base_path(self) -> str:
-        return "" if self._atlassian_is_cloud else "/confluence"
+        return atlassian_confluence_base_path_for(self.atlassian_base_url)
 
     @property
     def git_provider(self) -> str:
@@ -211,9 +276,7 @@ class Settings(BaseSettings):
     def git_api_base_path(self) -> str:
         # Public GitHub uses https://api.github.com directly (no sub-path needed).
         # GitHub Enterprise Server exposes the REST API under /api/v3.
-        if self.git_base_url.rstrip("/") == "https://github.com":
-            return ""
-        return "/api/v3"
+        return git_api_base_path_for(self.git_base_url)
 
     @property
     def git_web_base_path(self) -> str:

@@ -5,6 +5,13 @@ from __future__ import annotations
 
 import httpx
 
+# The test route lazily imports agent_core.providers.openai, whose SDK
+# dependency subclasses httpx.AsyncClient at import time — a module that
+# monkeypatches httpx.AsyncClient (below) would make that import explode
+# when this file runs in isolation. Full-suite runs only survive because
+# collection already imported it; import it here so both modes agree.
+import agent_core.providers.openai  # noqa: F401
+
 
 async def test_token_test_plain_keys_return_saved(client):
     resp = await client.put("/api/tokens/kong:dev", json={"value": "s3cret"})

@@ -2,7 +2,8 @@
  * Tour step registry — the declarative definition of the guided tours.
  *
  * Two tours share the engine: `main` (first-run onboarding, persisted via
- * `onboarding_completed`) ends on the create-project dialog; `knowledge` is a
+ * `onboarding_completed`) ends in the chat when the user already has a
+ * project, or on the create-project dialog when they don't; `knowledge` is a
  * short unpersisted tour fired after every project creation.
  *
  * Steps are evaluated in order; every step's `condition` is re-evaluated at
@@ -269,8 +270,17 @@ export const MAIN_TOUR_STEPS: TourStep[] = [
     waitFor: '.token-tabs',
   },
 
-  // The tour's true ending — everyone lands on the create-project dialog,
-  // including reruns by users who already have projects (no condition).
+  // The ending splits on whether the user has a project: with one, finish
+  // directly in the chat (no create-project prompt — they already picked);
+  // without one, land on the create-project dialog as the call to action.
+  {
+    id: 'finish-in-chat',
+    titleKey: 'tour.finishInChat.title',
+    bodyKey: 'tour.finishInChat.body',
+    route: CHAT_ROUTE,
+    condition: hasProject,
+    center: true,
+  },
   {
     id: 'create-project-prompt',
     titleKey: 'tour.createProjectPrompt.title',
@@ -279,6 +289,7 @@ export const MAIN_TOUR_STEPS: TourStep[] = [
     target: '.create-project-dialog',
     action: openCreateProjectDialog,
     waitFor: '.create-project-dialog',
+    condition: noProjects,
   },
 ]
 

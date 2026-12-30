@@ -114,7 +114,10 @@ export const useAgentStore = defineStore('agent', () => {
       const saved = savedSlug
         ? agents.value.find(a => a.slug === savedSlug && !a.project_id) ?? agents.value.find(a => a.slug === savedSlug)
         : null
-      currentAgent.value = saved ?? agents.value[0]
+      // No saved selection → default to the Super Orchestrator (超级智能体),
+      // not whatever sorts first by display name.
+      const fallback = agents.value.find(a => a.slug === 'orchestrator') ?? agents.value[0]
+      currentAgent.value = saved ?? fallback
     }
   }
 

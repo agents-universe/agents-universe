@@ -474,6 +474,8 @@ export default {
     keyFindings: 'Key findings',
     openQuestions: 'Open questions',
     personal: 'Personal preferences',
+    personalHint:
+      'Preferences are injected into the model context on every turn and directly shape the final output — write concrete, actionable requests (e.g. "Reply in Chinese", "Comment the code"). Project-scoped preferences apply only here; those without a project are global. The latest 50 are loaded.',
     addToggle: '+ Add',
     addTitle: 'Add',
     memoryPlaceholder: 'Preference content…',

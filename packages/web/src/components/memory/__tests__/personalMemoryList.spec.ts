@@ -5,6 +5,7 @@ import PersonalMemoryList from '../PersonalMemoryList.vue'
 import { useProjectStore } from '@/stores/project'
 import { useMemoryStore } from '@/stores/memory'
 import { memoriesApi } from '@/api/memories'
+import zhCN from '@/i18n/locales/zh-CN'
 
 vi.mock('@/api/memories', () => ({
   memoriesApi: { createPersonal: vi.fn(), archivePersonal: vi.fn() },
@@ -17,6 +18,16 @@ describe('PersonalMemoryList', () => {
     setActivePinia(createPinia())
     useProjectStore().currentProject = { project_id: 'p-1' } as never
     vi.clearAllMocks()
+  })
+
+  it('renders the persistent hint under the section label', () => {
+    // The hint tells the user preferences are injected every turn and shape
+    // the final output — it must be visible before the add form opens.
+    const wrapper = mount(PersonalMemoryList)
+    const hint = wrapper.find('.section-label + .hint')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toBe(zhCN.memoryPanels.personalHint)
+    wrapper.unmount()
   })
 
   it('posts once when Save is clicked while the first request is in flight', async () => {

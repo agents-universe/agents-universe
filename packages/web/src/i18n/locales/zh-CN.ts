@@ -473,6 +473,8 @@ export default {
     keyFindings: '关键发现',
     openQuestions: '待解问题',
     personal: '个人偏好',
+    personalHint:
+      '偏好会在每轮对话时注入模型上下文，直接影响最终输出——请写具体、可执行的要求（如「用中文回答」「代码加注释」）。项目内偏好仅本项目生效，未标项目的为全局偏好，最多加载最近 50 条。',
     addToggle: '+ 添加',
     addTitle: '添加',
     memoryPlaceholder: '偏好内容…',

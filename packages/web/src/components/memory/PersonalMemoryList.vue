@@ -5,6 +5,8 @@
       <button class="icon-btn" :title="t('memoryPanels.addTitle')" @click="showAdd = true"><Plus :size="14" /></button>
     </div>
 
+    <p class="hint">{{ t('memoryPanels.personalHint') }}</p>
+
     <div v-if="showAdd" class="memory-add-form">
       <textarea v-model="newContent" class="input memory-textarea" :placeholder="t('memoryPanels.memoryPlaceholder')" rows="3" />
       <input v-model="newTags" class="input" :placeholder="t('memoryPanels.tagsPlaceholder')" />
@@ -92,6 +94,12 @@ async function archive(id: string) {
 </script>
 
 <style scoped>
+.hint {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  margin: 0 0 0.5rem;
+  line-height: 1.4;
+}
 .memory-error {
   font-size: 0.78rem;
   color: var(--color-danger, #e53e3e);

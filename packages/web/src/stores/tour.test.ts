@@ -158,26 +158,6 @@ describe('tour store', () => {
     await expect(done).resolves.toBeUndefined()
   })
 
-  it('with a project, the tour ends on finish-in-chat, never the create-project prompt', async () => {
-    seedProject()
-
-    const store = useTourStore()
-    // Start at finish-in-chat (second-to-last): next() must skip the
-    // condition-gated create-project prompt and complete the tour.
-    const finishIdx = MAIN_TOUR_STEPS.findIndex((s) => s.id === 'finish-in-chat')
-    const done = store.start('main', finishIdx, routingRouter('/projects/p-1/chat'))
-    await flush()
-    expect(store.stepIndex).toBe(finishIdx)
-    expect(store.isActive).toBe(true)
-
-    await store.next()
-    await flush()
-    expect(store.isActive).toBe(false)
-    expect(store.completed).toBe(true)
-    expect(mockPatch).toHaveBeenCalledWith({ onboarding_completed: true })
-    await expect(done).resolves.toBeUndefined()
-  })
-
   it('with a project, next() jumps to the chat-composer step', async () => {
     seedProject()
 

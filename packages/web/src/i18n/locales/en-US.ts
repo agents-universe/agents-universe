@@ -962,10 +962,6 @@ export default {
       title: 'Create your project',
       body: 'That wraps up the tour — go ahead and create a new project now. Every project has its own knowledge base, agents, scripts and conversations. You can replay this tour anytime from the sidebar.',
     },
-    finishInChat: {
-      title: 'Ready to go',
-      body: 'Your project is selected — jump straight into the chat. The Super Orchestrator is selected by default; you can switch agents anytime from the sidebar. You can replay this tour from the sidebar.',
-    },
     knowledgeIntro: {
       title: 'Teach the agent about your project',
       body: 'Your project is ready. Hand the agent project material to learn from: paste a Confluence page URL (it will walk the child pages), a git repo URL or a web page link, or upload Excel / Word documents — it distills them into the knowledge base for later conversations.',

@@ -2,18 +2,23 @@ import { onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useTourStore } from '@/stores/tour'
 import { projectsApi } from '@/api/projects'
 
 export function useProjectData() {
   const store = useProjectStore()
   const favoritesStore = useFavoritesStore()
+  const tourStore = useTourStore()
   const router = useRouter()
   const route = useRoute()
 
   /** Send /app → the active project's chat when the user already has a
-   *  project; /app (create-project page) is only for users with none. */
+   *  project; /app (create-project page) is only for users with none.
+   *  Skipped while a tour runs: the main tour's final step deliberately
+   *  routes to /app and opens the create dialog — that flow stays as-is. */
   function redirectAppToChat() {
     if (route.path !== '/app') return
+    if (tourStore.isActive) return
     const projects = store.projects
     if (projects.length === 0) return
     const savedId = store.getSavedProjectId()
